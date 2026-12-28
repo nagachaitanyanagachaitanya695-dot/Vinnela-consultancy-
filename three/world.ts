@@ -3,7 +3,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { Drift } from './drift'
 import { Dust } from './dust'
+import { Sky } from './sky'
 import { Matter, studio } from './matter'
 import * as S from './scenes'
 import { ORDER, STOPS, VIEWS, type View } from './views'
@@ -59,6 +61,8 @@ export class World {
   private chapters: S.Chapter[] = []
   private matter: Matter
   private dust: Dust
+  private sky: Sky
+  private drift: Drift
   private key = new THREE.DirectionalLight('#dfe8ff', 1.7)
   private fill = new THREE.DirectionalLight('#ffffff', 0.7)
   private flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
@@ -103,6 +107,10 @@ export class World {
     this.dust = new Dust(o.lite ? 5200 : 26000, o.fonts.latin)
     this.key.position.set(-6, 9, 8)
     this.fill.position.set(7, 2, 5)
+    this.sky = new Sky(o.lite)
+    this.drift = new Drift(this.matter, o.lite)
+    this.camera.add(this.sky.mesh)
+    this.scene.add(this.drift.group)
     this.scene.add(this.dust.points, this.key, this.key.target, this.fill, this.fill.target, this.camera)
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }))
     this.flash.position.z = -0.5
@@ -204,8 +212,9 @@ export class World {
       out.look.z += (STOPS[i][2] + (STOPS[i + 1][2] - STOPS[i][2]) * e) * 0.6
     }
     const amp = this.still ? 0 : name === 'void' ? 0.4 : 1
-    const az = (v.az + this.ptr.x * 5 * amp) * RAD
-    const el = (v.el - this.ptr.y * 3 * amp) * RAD
+    // A slow breathing sway, so the world is never frozen, even with no mouse.
+    const az = (v.az + this.ptr.x * 5 * amp + Math.sin(this.t * 0.21) * 2.2 * amp) * RAD
+    const el = (v.el - this.ptr.y * 3 * amp + Math.sin(this.t * 0.17 + 1) * 1.3 * amp) * RAD
     out.pos.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(out.look)
     out.ox = l + r - 1
     out.oy = 1 - (t + b)
@@ -246,6 +255,12 @@ export class World {
     ;(this.scene.fog as THREE.Fog).far = Math.max(46, dist + 34)
     this.tint.a.set(va.a).lerp(this.c2.set(vb.a), e)
     this.tint.b.set(va.b).lerp(this.c2.set(vb.b), e)
+    const k = this.sky.u
+    k.uBg.value.copy(this.bg)
+    k.uA.value.copy(this.tint.a)
+    k.uB.value.copy(this.tint.b)
+    k.uT.value = this.t
+    k.uK.value = s < 0.9 ? smooth(s / 0.9) : 1
     const u = this.dust.u
     u.uA.value.copy(this.tint.a)
     u.uB.value.copy(this.tint.b)
@@ -299,6 +314,7 @@ export class World {
     this.ray.setFromCamera(this.want, this.camera)
     if (!this.lite && this.ray.ray.intersectPlane(this.plane, this.tmp)) u.uPtr.value.lerp(this.tmp, 1 - Math.exp(-dt * 9))
 
+    this.drift.tick(this.t, this.camera.position)
     const f: S.Frame = { t: this.t, dt, s: this.s, open: this.intro, px: this.ptr.x, py: this.ptr.y, region: this.region, turn: this.sTurn, walk: this.sWalk, door: this.sDoor, pulse: this.pulse }
     for (const c of this.chapters) {
       c.group.visible = this.s > c.from && this.s < c.to
