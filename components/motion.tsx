@@ -105,7 +105,7 @@ export function Pointer() {
         y += (ty - y) * k
         s += (ts - s) * k
         if (ring.current && tx !== -99) ring.current.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(3)})`
-        const run = document.documentElement.scrollHeight - d.vh
+        const run = d.height - d.vh
         if (line.current) line.current.style.transform = `scaleX(${run > 0 ? (d.y / run).toFixed(4) : 0})`
       }),
     )

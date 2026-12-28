@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef, type FormEvent } from 'react'
 import { REGIONS, SUBJECTS, type RegionId } from '@/lib/content'
+import { MotionSwitch } from './motion'
 import { director } from '@/lib/director'
 import { store } from '@/lib/store'
 import { Rise } from './rise'
@@ -16,13 +17,17 @@ export function Hero() {
     const lift = letters.map(() => 0)
     let mx = -9999
     let my = -9999
+    let dirty = 0
     const move = (e: PointerEvent) => {
       mx = e.clientX
       my = e.clientY
+      dirty = 40
     }
     addEventListener('pointermove', move, { passive: true })
     const stop = director.follow((d, dt) => {
-      if (d.y > d.vh || !document.documentElement.classList.contains('ready')) return
+      // Only while the mouse moves, and a little after, so the letters settle.
+      if (dirty <= 0 || d.y > d.vh || !document.documentElement.classList.contains('ready')) return
+      dirty--
       const rects = letters.map((l) => l.parentElement!.getBoundingClientRect())
       letters.forEach((l, i) => {
         const r = rects[i]
@@ -60,6 +65,7 @@ export function Hero() {
           <p className="hero-lead">Connecting passionate teachers with meaningful opportunities across South India. Your next chapter in education starts with the right connection.</p>
         </div>
         <p className="hint">Tap the book, or drag to spin it</p>
+        <MotionSwitch />
         <form className="ask glass" onSubmit={search}>
           <div className="ask-field">
             <label htmlFor="ask-subject">I teach</label>

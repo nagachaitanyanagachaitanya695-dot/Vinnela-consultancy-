@@ -39,7 +39,7 @@ export const VIEWS: Record<ViewName, View> = {
   register: { target: [0, 0, Z.form], az: 0, el: 24, half: [6, 4], desk: full, mob: full, mobHalf: [3.6, 4], dust: 7, bg: '#060722', a: '#7ea6ff', b: '#ffc24d' },
   about: { target: [0, 0, Z.globe], az: 8, el: 10, half: [4.5, 4.1], desk: [0.42, 0, 1, 1], mob: [0, 0.03, 1, 0.43], mobHalf: [4.1, 3.9], dust: 8, bg: '#02121a', a: '#4fe3ff', b: '#ffc24d' },
   contact: { target: [15, 0.1, Z.globe + 7], az: -14, el: 8, half: [2.3, 1.6], desk: [0.46, 0.08, 1, 0.94], mob: [0, 0.05, 1, 0.48], mobHalf: [1.7, 1.6], dust: 8, bg: '#140a05', a: '#ffc24d', b: '#ff7a5c' },
-  end: { target: [0, 0, Z.end], az: 0, el: 0, half: [7.6, 3], desk: [0, 0.02, 1, 0.62], mob: [0, 0.03, 1, 0.42], mobHalf: [7.5, 2.4], dust: 9, bg: '#02030a', a: '#ffffff', b: '#5b9bff' },
+  end: { target: [0, 1.6, Z.end], az: 0, el: 0, half: [7.6, 3.6], desk: [0, 0.02, 1, 0.62], mob: [0, 0.03, 1, 0.42], mobHalf: [8.4, 3.6], dust: 9, bg: '#02030a', a: '#ffffff', b: '#5b9bff' },
 }
 
 /** The five stops of the process, relative to its chapter. */

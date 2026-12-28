@@ -212,6 +212,12 @@ export const envelope: Maker = (t) => {
   t.slab('chrome', [[-0.92, 0.6], [0.92, 0.6], [0.08, -0.12], [-0.08, -0.12]], 0.05, at(0, 0, 0.08), 0.012)
   t.cyl('red', 0.2, 0.2, 0.1, at(0, -0.08, 0.13, PI / 2), 40)
 }
+/** The V of Vineela: an open book seen from its end. */
+export const mark: Maker = (t) => {
+  const f = (l: P[]): P[] => l.map(([x, y]) => [(x - 24) / 21, (25 - y) / 21])
+  t.slab('gold', f([[25.4, 45], [45, 13.6], [45, 5.2], [36.6, 5.2], [25.4, 23.2]]), 0.42, at(0, 0, 0, 0, -0.32), 0.045)
+  t.slab('gold', f([[22.6, 45], [3, 13.6], [3, 5.2], [11.4, 5.2], [22.6, 23.2]]), 0.42, at(0, 0, 0, 0, 0.32), 0.045)
+}
 const letters = (k: 'A' | 'te' | 'hi', m: 'gold' | 'sky' | 'pink'): Maker => (t) => {
   t.glyph(m, k, 1.6, 0.34)
 }

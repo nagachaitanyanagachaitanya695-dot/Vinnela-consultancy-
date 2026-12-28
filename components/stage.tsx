@@ -36,7 +36,10 @@ export function Stage() {
       setTimeout(() => root.classList.add('settled'), 2600)
     }
     // Whatever happens to the 3D, the page itself is never kept waiting.
-    const late = setTimeout(show, 9000)
+    const late = setTimeout(() => {
+      if (!shown) director.world?.open(true)
+      show()
+    }, 9000)
     off.push(() => clearTimeout(late))
 
     director.start(el, still)

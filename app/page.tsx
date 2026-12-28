@@ -1,7 +1,7 @@
 import { About, Contact, Footer } from '@/components/closing'
 import { Greetings } from '@/components/greetings'
 import { Hero } from '@/components/hero'
-import { MotionSwitch, Pointer, Reveals } from '@/components/motion'
+import { Pointer, Reveals } from '@/components/motion'
 import { Nav } from '@/components/nav'
 import { Openings } from '@/components/openings'
 import { Process } from '@/components/process'
@@ -32,7 +32,6 @@ export default function Page() {
       <Footer />
       <Reveals />
       <Pointer />
-      <MotionSwitch />
     </>
   )
 }

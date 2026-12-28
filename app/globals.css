@@ -688,6 +688,16 @@ input:focus {
 .openings {
   padding: 12svh 0 24svh;
 }
+.openings-head {
+  position: relative;
+}
+.openings-head::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -7rem -40vw -9rem;
+  background: radial-gradient(closest-side, rgb(3 7 24 / 0.86) 30%, transparent);
+}
 .openings-head p {
   margin-top: 1rem;
   font-size: 1.2rem;
@@ -1495,6 +1505,7 @@ input:focus {
     gap: 0.7rem;
     padding: 0.85rem;
     border-radius: 24px;
+    background: rgb(7 13 46 / 0.94);
   }
   .ask .btn {
     padding-inline: 0.6rem;
@@ -1701,6 +1712,30 @@ input:focus {
   }
 }
 
+/* ------------------------------------------- touch screens: scroll in 3D */
+/* No pointer to lean towards, so cards and panels turn in depth as they pass.
+   Runs on the compositor, so it stays smooth. */
+@supports (animation-timeline: view()) {
+  @media (hover: none), (pointer: coarse) {
+    .cards .card,
+    .register .float,
+    .about .notice,
+    .end-links {
+      animation: turn-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 50%;
+    }
+  }
+}
+@keyframes turn-in {
+  from {
+    transform: perspective(900px) translate3d(0, 3rem, -160px) rotateX(28deg) rotateY(-10deg);
+  }
+  to {
+    transform: perspective(900px);
+  }
+}
+
 /* ------------------------------------------------------- calm version */
 .calm *,
 .calm *::before,
@@ -1716,10 +1751,18 @@ input:focus {
   transform: none;
 }
 .motion-switch {
-  position: fixed;
-  z-index: 35;
-  left: 0.9rem;
-  bottom: 0.9rem;
+  align-self: flex-start;
+}
+.calm .hint {
+  display: none;
+}
+@media (max-width: 760px) {
+  .motion-switch {
+    align-self: center;
+  }
+  .calm .motion-switch {
+    margin-top: auto;
+  }
 }
 
 /* ------------------------------------------ light work for touch screens */

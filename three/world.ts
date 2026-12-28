@@ -5,6 +5,7 @@ import { Dust } from './dust'
 import { Flow } from './flow'
 import { light, Matter, studio } from './matter'
 import * as S from './scenes'
+import { Sky } from './sky'
 import { ORDER, STOPS, VIEWS, type View } from './views'
 
 const FOV = 34
@@ -43,6 +44,13 @@ interface Pose {
   oy: number
 }
 
+/** How strong the ribbons are in each chapter: bright on the way, quiet where there is much to read. */
+const RIBBON = [0, 0.34, 0.45, 0.5, 0.4, 0, 0.48, 0.3, 0.16, 0.3, 0.3]
+const ramp = (l: number[], s: number) => {
+  const i = Math.min(l.length - 2, Math.max(0, Math.floor(s)))
+  return l[i] + (l[i + 1] - l[i]) * Math.min(1, Math.max(0, s - i))
+}
+
 /** One camera flying through every chapter of the page. */
 export class World {
   /** Where the page wants to be, in views; `s` is where the camera is. */
@@ -71,6 +79,7 @@ export class World {
   private matter: Matter
   private dust: Dust
   private flow: Flow
+  private sky: Sky
   private flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   private a: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
   private b: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
@@ -103,7 +112,8 @@ export class World {
   private pace = 1 / 60
   private seen = 0
   private calm = 0
-  private skip = 0
+  private skip = false
+  private owed = 0
   private dead = false
 
   constructor(canvas: HTMLCanvasElement, private o: WorldOptions) {
@@ -118,7 +128,8 @@ export class World {
     this.matter = new Matter()
     this.dust = new Dust(o.lite ? 11000 : 28000)
     this.flow = new Flow(o.lite)
-    this.scene.add(this.dust.points, this.flow.mesh, this.camera)
+    this.sky = new Sky(o.lite)
+    this.scene.add(this.sky.mesh, this.dust.points, this.flow.mesh, this.camera)
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }))
     this.flash.position.z = -0.5
     this.flash.renderOrder = 99
@@ -162,8 +173,8 @@ export class World {
     const kit: S.Kit = { m: this.matter, q: this.lite ? 0.55 : 1, pins: this.o.pins, rest, ...fonts }
     const filled = this.dust.fill(fonts.latin, rest)
     // The place the reader is looking at comes first.
-    const make = [S.hero, S.map, S.subjects, S.room, S.process, S.desk, S.world]
-    const at = [1, 2, 3, 4.5, 6, 7, 8.5]
+    const make = [S.hero, S.map, S.subjects, S.room, S.process, S.desk, S.world, S.end]
+    const at = [1, 2, 3, 4.5, 6, 7, 8.5, 10]
     const order = make.map((f, i) => ({ f, d: Math.abs(at[i] - this.goal) + (at[i] < this.goal ? 0.4 : 0) })).sort((x, y) => x.d - y.d)
     for (const { f } of order) {
       const c = await f(kit)
@@ -302,10 +313,16 @@ export class World {
     u.uPx.value = this.h * this.dpr * 0.034 * (this.lite ? 1.1 : 1)
     u.uReg.value = this.region
     u.uFar.value = dist
+    const inRoom = smooth((s - 4.2) / 0.4) * (1 - smooth((s - 5.3) / 0.4))
+    const y = this.sky.u
+    this.sky.mesh.position.copy(cam.position)
+    y.uBg.value.copy(this.bg)
+    y.uA.value.copy(this.tint.a)
+    y.uB.value.copy(this.tint.b)
+    y.uK.value = 0.42 * smooth(s * 1.4) * (1 - inRoom)
     this.flow.u.uA.value.copy(this.tint.a)
     this.flow.u.uB.value.copy(this.tint.b)
-    this.flow.u.uOn.value = smooth((s - 0.35) / 0.5) * (this.lite ? 0.5 : 0.62) * (1 - smooth((s - 9.2) / 0.6) * 0.5)
-    const inRoom = smooth((s - 4.2) / 0.4) * (1 - smooth((s - 5.3) / 0.4))
+    this.flow.u.uOn.value = ramp(RIBBON, s) * (this.w < this.h * 0.8 ? 0.55 : 1)
     light.uKeyC.value.set('#dfe8ff').multiplyScalar(1.05 - inRoom * 0.75)
     light.uFillC.value.copy(this.tint.b).multiplyScalar(0.8 - inRoom * 0.4)
     const fl = Math.exp(-Math.pow((s - 4.42) / 0.11, 2)) * 0.88
@@ -313,8 +330,15 @@ export class World {
     this.flash.material.opacity = fl
   }
 
-  tick(dt: number) {
+  tick(step: number) {
     if (this.dead) return
+    this.govern(step)
+    // Full pace while something is happening; an even, cooler pace while the page rests.
+    this.owed += step
+    const busy = Math.abs(this.rush) > 0.03 || this.finger || this.pulse > 0.04 || this.intro < 1 || Math.abs(this.goal - this.s) > 0.002 || Math.abs(this.turn - this.sTurn) + Math.abs(this.walk - this.sWalk) > 0.01
+    if (!this.still && this.owed < (this.skip || (this.lite && !busy) ? 1 / 34 : 1 / 68)) return
+    const dt = Math.min(0.1, this.owed)
+    this.owed = 0
     this.t += this.still ? 0 : dt
     this.clock += dt
     if (!this.opened) {
@@ -338,8 +362,6 @@ export class World {
     this.pulse = damp(this.pulse, 0, 2.2, dt)
     this.spin = damp(this.spin, 0, 2.6, dt)
     this.wave = Math.min(9, this.wave + dt)
-    // Slow machines draw every other frame; the page itself keeps its own pace.
-    if (this.skip && this.intro >= 1 && (this.skip = 3 - this.skip) === 2) return
     this.shoot()
 
     const u = this.dust.u
@@ -348,6 +370,7 @@ export class World {
     u.uWave.value.w = this.wave
     u.uSweep.value = -13 + this.held * 21
     this.flow.u.uT.value = this.t
+    this.sky.u.uT.value = this.t
     this.flow.u.uPush.value = this.pulse + this.zoom * 0.7
     this.camera.updateMatrixWorld()
     if (this.finger) {
@@ -365,7 +388,6 @@ export class World {
       if (c.group.visible) c.tick(f)
     }
     this.draw()
-    this.govern(dt)
   }
 
   /** Hands a new chapter to the graphics chip through a single pixel, so it does not stutter on arrival. */
@@ -415,7 +437,7 @@ export class World {
         this.dpr = Math.max(0.75, this.dpr * 0.82)
         this.apply()
       } else if (u.value > 0.5) u.value -= 0.25
-      else if (this.pace > 1 / 28 && !this.skip) this.skip = 1
+      else if (this.pace > 1 / 28 && !this.skip) this.skip = true
       this.pace = 1 / 60
     } else if (this.pace < 1 / 56 && this.lite && this.dpr < this.cap && ++this.calm > 40) {
       this.calm = 0

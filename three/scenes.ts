@@ -418,7 +418,7 @@ export async function map(k: Kit): Promise<Chapter> {
   group.add(star)
   return {
     group,
-    from: 1,
+    from: 1.3,
     to: 2.85,
     hot: plates.map((p) => p.m),
     tick(f) {
@@ -951,6 +951,32 @@ export async function world(k: Kit): Promise<Chapter> {
         g.position.set(15 + Math.cos(w) * 1.9, 0.2 + Math.sin(w * 1.3 + i) * 0.7, 7 + Math.sin(w) * 1.5)
         g.rotation.set(0.2, f.t * 0.6 + i, 0.3)
         g.scale.setScalar(0.32)
+      })
+    },
+  }
+}
+
+/** The name in chalk, under the golden V. */
+export async function end(k: Kit): Promise<Chapter> {
+  const group = new THREE.Group()
+  group.position.set(0, 3.45, Z.end)
+  const v = O.make(k.m, O.mark, k.q)
+  v.scale.setScalar(1.45)
+  const rings = [1.95, 2.3, 2.6].map((r, i) => new THREE.Mesh(new THREE.TorusGeometry(r, 0.016 - i * 0.004, 6, k.q < 1 ? 72 : 120), k.m.of(i === 1 ? 'glowBlue' : 'glowGold')))
+  const glow = k.m.aura('#ffb63a', 9, 0.42)
+  glow.position.z = -1.5
+  group.add(glow, v, ...rings)
+  return {
+    group,
+    from: 9.05,
+    to: 11,
+    tick(f) {
+      const e = back((f.s - 9.35) * 1.7)
+      v.rotation.set(0.06 - f.py * 0.25, (v.rotation.y + f.dt * f.pulse * 9 + f.drag) * Math.exp(-f.dt * 0.7) + Math.cos(f.t * 0.6) * 0.42 * (1 - Math.exp(-f.dt * 0.7)), 0)
+      v.scale.setScalar(Math.max(0.0001, 1.45 * e))
+      rings.forEach((r, i) => {
+        r.rotation.set(1.25 + i * 0.3 + Math.sin(f.t * 0.4 + i) * 0.16, f.t * (0.2 + i * 0.1) * (i % 2 ? -1 : 1), 0)
+        r.scale.setScalar(Math.max(0.0001, e * (0.86 + f.pulse * 0.2)))
       })
     },
   }
