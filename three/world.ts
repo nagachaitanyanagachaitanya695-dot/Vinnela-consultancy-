@@ -326,8 +326,8 @@ export class World {
     }
     if (this.slow > (this.lite ? 10 : 26)) {
       this.slow = 0
-      if (this.dpr > (this.lite ? 0.7 : 0.95)) {
-        this.dpr = Math.max(this.lite ? 0.6 : 0.8, this.dpr * 0.8)
+      if (this.dpr > (this.lite ? 1.05 : 0.95)) {
+        this.dpr = Math.max(this.lite ? 1 : 0.8, this.dpr * 0.85)
         this.apply()
       } else if (this.composer) {
         this.composer.dispose()

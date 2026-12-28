@@ -31,6 +31,7 @@ export function Stage() {
 
     // The page shows at once; the 3D world fades in behind it when it is built.
     show()
+    director.fps = lite ? 20 : 30
     director.start(el, still)
     if (mouse && !still)
       void import('lenis').then(({ default: Lenis }) => {
@@ -57,7 +58,7 @@ export function Stage() {
         if (el.clientWidth === cw && el.clientHeight === ch) return
         cw = el.clientWidth
         ch = el.clientHeight
-        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1 : 1.75))
+        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1.4 : 1.75))
         director.wake()
       }
       size()

@@ -37,6 +37,13 @@ class Director {
   private tint = ''
   private tintAt = 0
   private fns = new Set<(d: Director, dt: number) => void>()
+  /** Page positions of elements, measured on resize only, so the loop never forces a layout. */
+  private boxes = new WeakMap<Element, { top: number; height: number }>()
+  /** Page height, measured with the rest. */
+  height = 1
+  /** Frames a second while the page sits still (phones lower). Scrolling always runs at full speed. */
+  fps = 30
+  private calm = 0
   private off: (() => void)[] = []
 
   start(canvas: HTMLElement, still: boolean) {
@@ -74,6 +81,8 @@ class Director {
 
   measure() {
     this.vh = this.canvas?.clientHeight || innerHeight
+    this.boxes = new WeakMap()
+    this.height = document.documentElement.scrollHeight
     const box = (el: Element) => {
       const r = el.getBoundingClientRect()
       return { top: r.top + scrollY, bottom: r.bottom + scrollY }
@@ -91,8 +100,34 @@ class Director {
     if (this.still && this.canvas && !this.raf) this.raf = requestAnimationFrame(this.loop)
   }
 
+  /** Where `el` sits on the page, read once and then reused. */
+  box(el: Element) {
+    let b = this.boxes.get(el)
+    if (!b) {
+      const r = el.getBoundingClientRect()
+      b = { top: r.top + scrollY, height: r.height }
+      this.boxes.set(el, b)
+    }
+    return b
+  }
+
   private loop = (now: number) => {
     this.raf = 0
+    if (document.hidden) {
+      // Nothing to draw in a hidden tab; look again shortly.
+      this.last = now
+      if (!this.still) this.raf = requestAnimationFrame(this.loop)
+      return
+    }
+    // Hold the frame rate: full speed while scrolling, slower when the page is still,
+    // so phones do not heat up and slow down after a minute.
+    const moving = Math.abs(scrollY - this.lastY) > 0.5 || Math.abs(this.speed) > 0.02 || (this.world !== null && !this.world.ready)
+    this.calm = moving ? 0 : this.calm + 1
+    const cap = this.calm > 60 ? this.fps : 60
+    if (!this.still && cap < 60 && now - this.last < 1000 / cap - 4) {
+      this.raf = requestAnimationFrame(this.loop)
+      return
+    }
     const dt = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000))
     this.last = now
     this.lenis?.raf(now)
@@ -138,7 +173,7 @@ class Director {
       if (f.top > this.y + vh * 1.2 || f.bottom < this.y - vh * 0.2) continue
       const inn = f.top <= 0 ? 1 : clamp01((this.y + vh - f.top) / vh)
       const out = clamp01((this.y + vh - f.bottom) / vh)
-      const last = f.bottom >= document.documentElement.scrollHeight - 4
+      const last = f.bottom >= this.height - 4
       const o = last ? 0 : out
       const y = -(1 - inn) * vh * 0.55 + o * vh * 0.62
       const z = -(1 - inn) * 900 + o * o * 620
@@ -155,9 +190,9 @@ class Director {
 
   /** How far the reader is through a tall section with a sticky inside, 0..1. */
   through(el: HTMLElement) {
-    const r = el.getBoundingClientRect()
-    const run = r.height - this.vh
-    return run > 0 ? clamp01(-r.top / run) : 0
+    const b = this.box(el)
+    const run = b.height - this.vh
+    return run > 0 ? clamp01((this.y - b.top) / run) : 0
   }
 
   /** Scroll to a point inside a tall section. */

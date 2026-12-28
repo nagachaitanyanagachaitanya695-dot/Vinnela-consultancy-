@@ -126,7 +126,7 @@ h2:focus {
   inset: 0;
   height: 100lvh;
   z-index: 0;
-  background: #02030a url('/stage/hero.webp') center / cover no-repeat;
+  background: #02030a;
 }
 .js .stage {
   background-image: none;

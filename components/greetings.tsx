@@ -13,8 +13,8 @@ export function Greetings() {
     return director.follow((d, dt) => {
       const el = root.current
       if (!el || d.still) return
-      const r = el.getBoundingClientRect()
-      if (r.bottom < -200 || r.top > d.vh + 200) return
+      const box = d.box(el)
+      if (box.top + box.height < d.y - 200 || box.top > d.y + d.vh + 200) return
       at += dt * (0.022 + Math.min(0.5, Math.abs(d.speed) * 0.05)) * (d.speed < -0.05 ? -1 : 1)
       const f = ((at % 1) + 1) % 1
       const [a, b] = el.children as unknown as HTMLElement[]

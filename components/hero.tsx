@@ -16,13 +16,17 @@ export function Hero() {
     const lift = letters.map(() => 0)
     let mx = -9999
     let my = -9999
+    let dirty = 0
     const move = (e: PointerEvent) => {
       mx = e.clientX
       my = e.clientY
+      dirty = 40
     }
     addEventListener('pointermove', move, { passive: true })
     const stop = director.follow((d, dt) => {
-      if (d.y > d.vh || !document.documentElement.classList.contains('ready')) return
+      // Only while the mouse moves near the title, and a little after, so letters settle.
+      if (dirty <= 0 || d.y > d.vh || !document.documentElement.classList.contains('ready')) return
+      dirty--
       const rects = letters.map((l) => l.parentElement!.getBoundingClientRect())
       letters.forEach((l, i) => {
         const r = rects[i]
