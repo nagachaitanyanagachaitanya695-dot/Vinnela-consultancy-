@@ -43,7 +43,7 @@ export function Subjects() {
   const n = openingsFor(name)
 
   return (
-    <section className="tour subjects" data-view="3" ref={root} aria-label="Subjects">
+    <section className="tour subjects" id="subjects" data-view="3" ref={root} aria-label="Subjects">
       <div
         className="pin"
         onPointerDown={(e) => {

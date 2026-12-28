@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { Core, DESK, MOB } from './core'
 import { Drift } from './drift'
 import { Dust } from './dust'
 import { Quality, sharpness } from './quality'
@@ -64,6 +65,7 @@ export class World {
   private dust: Dust
   private sky: Sky
   private drift: Drift
+  private core: Core
   private key = new THREE.DirectionalLight('#dfe8ff', 1.7)
   private fill = new THREE.DirectionalLight('#ffffff', 0.7)
   private flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
@@ -116,6 +118,8 @@ export class World {
     this.fill.position.set(7, 2, 5)
     this.sky = new Sky(o.lite)
     this.drift = new Drift(this.matter, o.lite)
+    this.core = new Core(o.lite)
+    this.camera.add(this.core.group)
     this.camera.add(this.sky.mesh)
     this.scene.add(this.drift.group)
     this.scene.add(this.dust.points, this.key, this.key.target, this.fill, this.fill.target, this.camera)
@@ -252,6 +256,18 @@ export class World {
     p[8] = -(this.a.ox + (this.b.ox - this.a.ox) * e)
     p[9] = -(this.a.oy + (this.b.oy - this.a.oy) * e)
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+
+    // The golden V, in the camera's own space, centred on this moment's 3D rectangle.
+    const port = this.w / this.h < 0.92
+    const ra = port ? VIEWS[A].mob : VIEWS[A].desk
+    const rb = port ? VIEWS[B].mob : VIEWS[B].desk
+    const rw = ra[2] - ra[0] + (rb[2] - rb[0] - (ra[2] - ra[0])) * e
+    const rh = ra[3] - ra[1] + (rb[3] - rb[1] - (ra[3] - ra[1])) * e
+    const D = 9
+    const poses = port ? MOB : DESK
+    const pose = this.core.blend(poses[A], poses[B], e)
+    const rush = Math.min(1, Math.abs(this.goal - this.s) * 2.5)
+    this.core.tick(this.t, pose, D, D * TAN * (this.w / this.h) * rw, D * TAN * rh, this.tint.a, this.tint.b, this.ptr.x, this.ptr.y, rush, smooth((s - 0.35) / 0.65))
 
     const va = VIEWS[A]
     const vb = VIEWS[B]
