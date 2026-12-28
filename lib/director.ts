@@ -43,7 +43,9 @@ class Director {
   height = 1
   /** Frames a second while the page sits still (phones lower). Scrolling always runs at full speed. */
   fps = 30
-  private calm = 0
+  private gaps: number[] = []
+  private n = 0
+  private owed = 0
   private off: (() => void)[] = []
 
   start(canvas: HTMLElement, still: boolean) {
@@ -119,14 +121,12 @@ class Director {
       if (!this.still) this.raf = requestAnimationFrame(this.loop)
       return
     }
-    // Hold the frame rate: full speed while scrolling, slower when the page is still,
-    // so phones do not heat up and slow down after a minute.
-    const moving = Math.abs(scrollY - this.lastY) > 0.5 || Math.abs(this.speed) > 0.02 || (this.world !== null && !this.world.ready)
-    this.calm = moving ? 0 : this.calm + 1
-    const cap = this.calm > 60 ? this.fps : 60
-    if (!this.still && cap < 60 && now - this.last < 1000 / cap - 4) {
-      this.raf = requestAnimationFrame(this.loop)
-      return
+    // Learn how fast the screen refreshes, so the 3D can be drawn evenly at a pace it can hold.
+    const gap = now - this.last
+    if (gap > 3 && gap < 60 && this.gaps.push(gap) > 30) {
+      this.gaps.sort((a, b) => a - b)
+      this.world?.refresh(this.gaps[4])
+      this.gaps.length = 0
     }
     const dt = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000))
     this.last = now
@@ -139,9 +139,12 @@ class Director {
     if (!this.still) this.pass()
     for (const f of this.fns) f(this, dt)
     const w = this.world
-    if (w) {
+    // The page moves on every refresh; the 3D is drawn on every `every`-th one, evenly.
+    this.owed += dt
+    if (w && ++this.n % w.every === 0) {
       w.goal = this.s
-      w.tick(dt)
+      w.tick(Math.min(0.1, this.owed))
+      this.owed = 0
       // Changing a variable on <html> restyles the whole page, so do it a few times a second at most.
       const t = now - this.tintAt > (w.lite ? 400 : 120) ? `#${w.tint.a.getHexString()},#${w.tint.b.getHexString()}` : this.tint
       if (t !== this.tint) {

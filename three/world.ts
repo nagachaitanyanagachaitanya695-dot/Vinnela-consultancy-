@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { Drift } from './drift'
 import { Dust } from './dust'
+import { Quality, sharpness } from './quality'
 import { Sky } from './sky'
 import { Matter, studio } from './matter'
 import * as S from './scenes'
@@ -89,6 +90,9 @@ export class World {
   private h = 1
   private dpr = 1
   private cap = 2
+  /** Watches how long pictures take and picks sharpness and pace to match (as on the KNC site). */
+  readonly quality: Quality
+  private screen: number
   private slow = 0
   private fast = 0
   private dead = false
@@ -96,6 +100,9 @@ export class World {
   constructor(canvas: HTMLCanvasElement, private o: WorldOptions) {
     this.lite = o.lite
     this.still = o.still
+    const sh = sharpness()
+    this.quality = new Quality(sh.start, sh.most)
+    this.screen = sh.screen
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !o.lite, powerPreference: 'high-performance', stencil: false }))
     r.toneMapping = THREE.ACESFilmicToneMapping
     r.toneMappingExposure = 1.12
@@ -179,8 +186,8 @@ export class World {
   resize(w: number, h: number, cap: number) {
     this.w = w
     this.h = h
-    this.cap = cap
-    this.dpr = Math.min(this.dpr === 1 ? cap : this.dpr, cap)
+    this.cap = Math.max(1, cap)
+    this.dpr = Math.min(this.quality.px, this.cap)
     this.apply()
   }
   private apply() {
@@ -281,8 +288,18 @@ export class World {
     this.flash.material.opacity = fl
   }
 
+  /** Draw a new picture at every how many refreshes of the screen. */
+  get every() {
+    return this.still ? 1 : this.quality.every
+  }
+  /** The screen's refresh gap in ms, measured by the page loop. */
+  refresh(gap: number) {
+    this.quality.refresh(gap)
+  }
+
   tick(dt: number) {
     if (this.dead) return
+    const t0 = performance.now()
     if (this.covered) return
     this.t += this.still ? 0 : dt
     if (!this.opened) this.gather = Math.min(this.loaded, this.gather + dt / 1.5)
@@ -321,7 +338,7 @@ export class World {
       if (c.group.visible) c.tick(f)
     }
     this.draw()
-    this.govern(dt)
+    this.govern(dt, performance.now() - t0)
   }
 
   draw() {
@@ -330,30 +347,21 @@ export class World {
     else this.renderer.render(this.scene, this.camera)
   }
 
-  /** Trade sharpness for smoothness on slow machines, and back again. */
-  private govern(dt: number) {
-    if (this.still || dt > 0.09 || this.intro < 1) return
-    if (dt > 1 / 42) {
-      this.slow++
-      this.fast = 0
-    } else {
-      this.fast++
-      this.slow = Math.max(0, this.slow - 1)
-    }
-    if (this.slow > (this.lite ? 10 : 26)) {
-      this.slow = 0
-      if (this.dpr > (this.lite ? 1.05 : 0.95)) {
-        this.dpr = Math.max(this.lite ? 1 : 0.8, this.dpr * 0.85)
-        this.apply()
-      } else if (this.composer) {
-        this.composer.dispose()
-        this.bloom!.dispose()
-        this.composer = null
-      }
-    } else if (this.fast > 900 && this.dpr < this.cap) {
-      this.fast = 0
-      this.dpr = Math.min(this.cap, this.dpr * 1.15)
+  /** Trade sharpness and pace for smoothness on slow machines, and back again. */
+  private govern(dt: number, busy: number) {
+    if (this.still || this.intro < 1) return
+    if (!this.quality.frame(dt, busy)) return
+    const px = Math.min(this.quality.px, this.cap)
+    if (Math.abs(px - this.dpr) > 0.01) {
+      this.dpr = px
       this.apply()
+    }
+    // The richest extras go first when the device struggles.
+    this.drift.group.visible = !this.quality.lite
+    if (this.quality.lite && this.composer) {
+      this.composer.dispose()
+      this.bloom!.dispose()
+      this.composer = null
     }
   }
 
@@ -382,6 +390,11 @@ export class World {
   get stats() {
     const i = this.renderer.info.render
     return { calls: i.calls, tris: i.triangles, dpr: this.dpr, s: this.s, bloom: !!this.composer }
+  }
+
+  /** Stop for good without touching the GPU: used after the context was lost, when its objects are gone anyway. */
+  abandon() {
+    this.dead = true
   }
 
   dispose() {

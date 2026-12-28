@@ -38,10 +38,29 @@ export function Stage() {
         if (!dead) director.lenis = new Lenis({ autoRaf: false, lerp: 0.11 })
       })
 
+    // The world on screen; handlers below always talk to the current one.
+    let cur: import('@/three/world').World | null = null
+    let first = true
+    let hurry = still || scrollY > innerHeight * 0.4 || location.hash.length > 1
+    const rush = () => (hurry = true)
+    on('wheel', rush)
+    on('touchmove', rush)
+    on('keydown', rush)
+    let cw = 0
+    let ch = 0
+    const size = (force = false) => {
+      if (!cur || (!force && el.clientWidth === cw && el.clientHeight === ch)) return
+      cw = el.clientWidth
+      ch = el.clientHeight
+      cur.resize(cw, ch, devicePixelRatio || 1)
+      director.wake()
+    }
+    on('resize', () => size())
+
     const boot = async () => {
       const css = getComputedStyle(root)
-      const first = (v: string) => css.getPropertyValue(v).split(',')[0].trim()
-      const fonts = { latin: first('--font-latin'), script: first('--font-telugu'), hand: first('--font-hand') }
+      const first_ = (v: string) => css.getPropertyValue(v).split(',')[0].trim()
+      const fonts = { latin: first_('--font-latin'), script: first_('--font-telugu'), hand: first_('--font-hand') }
       const ready = Promise.allSettled([
         document.fonts.load(`800 40px ${fonts.latin}`),
         document.fonts.load(`700 40px ${fonts.script}`, 'నమస్కారం'),
@@ -51,43 +70,44 @@ export function Stage() {
       if (dead) return
       const pins = OPENINGS.map((o) => ({ city: o.city, region: REGIONS.findIndex((r) => r.id === o.region), subject: subjectOf(o) }))
       const w = new World(el, { fonts, pins, lite, still })
-      off.push(() => w.dispose())
-      let cw = 0
-      let ch = 0
-      const size = () => {
-        if (el.clientWidth === cw && el.clientHeight === ch) return
-        cw = el.clientWidth
-        ch = el.clientHeight
-        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1.4 : 1.75))
-        director.wake()
-      }
-      size()
-      on('resize', size)
-      el.addEventListener('webglcontextlost', (e) => {
-        e.preventDefault()
-        director.world = null
-        show()
-        setMode('flat')
-      })
-      // Someone who arrives further down, or presses a key, should not sit through the opening.
-      let hurry = still || scrollY > innerHeight * 0.4 || location.hash.length > 1
-      const rush = () => (hurry = true)
-      on('wheel', rush)
-      on('touchmove', rush)
-      on('keydown', rush)
+      cur = w
+      size(true)
       if (!still) director.world = w
       await w.prepare((v) => {
         w.load(v)
       })
-      if (dead) return
+      if (dead || cur !== w) return
       director.world = w
-      w.open(still || hurry || scrollY > innerHeight * 0.4)
+      w.open(still || hurry || !first || scrollY > innerHeight * 0.4)
+      first = false
       setMode('live')
       director.wake()
       if (process.env.NODE_ENV !== 'production') Object.assign(window, { world: w, director })
-      if (still) return
+    }
 
-      if (mouse) on('pointermove', (e) => w.point((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2))
+    // Phones can take the 3D away when they run short of memory. Build it again when they give it back,
+    // instead of leaving the page without it.
+    const lost = (e: Event) => {
+      e.preventDefault()
+      director.world = null
+      setMode('load')
+    }
+    const restored = () => {
+      const old = cur
+      cur = null
+      old?.abandon()
+      boot().catch(fail)
+    }
+    el.addEventListener('webglcontextlost', lost)
+    el.addEventListener('webglcontextrestored', restored)
+    off.push(() => {
+      el.removeEventListener('webglcontextlost', lost)
+      el.removeEventListener('webglcontextrestored', restored)
+      cur?.dispose()
+    })
+
+    if (!still) {
+      if (mouse) on('pointermove', (e) => cur?.point((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2))
       else {
         // Tilt the phone and the world tilts with it.
         let base: [number, number] | null = null
@@ -97,21 +117,22 @@ export function Stage() {
           base[0] += (e.gamma - base[0]) * 0.01
           base[1] += (e.beta - base[1]) * 0.01
           const c = (v: number) => Math.max(-1, Math.min(1, v))
-          w.point(c((e.gamma - base[0]) / 22), c((base[1] - e.beta) / 26))
+          cur?.point(c((e.gamma - base[0]) / 22), c((base[1] - e.beta) / 26))
         })
       }
       on('click', (e) => {
         if ((e.target as Element).closest?.('a,button,input,select,label,form,dialog')) return
-        w.tap(e.clientX, e.clientY)
+        cur?.tap(e.clientX, e.clientY)
       })
     }
-    boot().catch((e) => {
+    const fail = (e: unknown) => {
       if (process.env.NODE_ENV !== 'production') console.error(e)
       if (dead) return
       director.world = null
       show()
       setMode('flat')
-    })
+    }
+    boot().catch(fail)
 
     return () => {
       dead = true
