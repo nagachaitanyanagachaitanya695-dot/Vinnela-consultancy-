@@ -92,7 +92,7 @@ export class World {
   constructor(canvas: HTMLCanvasElement, private o: WorldOptions) {
     this.lite = o.lite
     this.still = o.still
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: o.lite, powerPreference: 'high-performance', stencil: false }))
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !o.lite, powerPreference: 'high-performance', stencil: false }))
     r.toneMapping = THREE.ACESFilmicToneMapping
     r.toneMappingExposure = 1.12
     r.info.autoReset = false
@@ -100,7 +100,7 @@ export class World {
     this.scene.background = this.bg.set('#02030a')
     this.scene.fog = new THREE.Fog('#02030a', 24, 62)
     this.matter = new Matter()
-    this.dust = new Dust(o.lite ? 9000 : 26000, o.fonts.latin)
+    this.dust = new Dust(o.lite ? 5200 : 26000, o.fonts.latin)
     this.key.position.set(-6, 9, 8)
     this.fill.position.set(7, 2, 5)
     this.scene.add(this.dust.points, this.key, this.key.target, this.fill, this.fill.target, this.camera)
@@ -324,10 +324,10 @@ export class World {
       this.fast++
       this.slow = Math.max(0, this.slow - 1)
     }
-    if (this.slow > 26) {
+    if (this.slow > (this.lite ? 10 : 26)) {
       this.slow = 0
-      if (this.dpr > 0.95) {
-        this.dpr = Math.max(0.8, this.dpr * 0.8)
+      if (this.dpr > (this.lite ? 0.7 : 0.95)) {
+        this.dpr = Math.max(this.lite ? 0.6 : 0.8, this.dpr * 0.8)
         this.apply()
       } else if (this.composer) {
         this.composer.dispose()

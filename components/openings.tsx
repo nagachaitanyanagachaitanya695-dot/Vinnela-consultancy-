@@ -1,6 +1,6 @@
 'use client'
-import type { CSSProperties } from 'react'
-import { CONTACT, REGIONS, SUBJECTS, phoneText, plural, regionById, slug, subjectOf, type RegionId } from '@/lib/content'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { CONTACT, REGIONS, SUBJECTS, phoneText, plural, regionById, subjectOf, type RegionId } from '@/lib/content'
 import { director } from '@/lib/director'
 import { matching, store, useStore } from '@/lib/store'
 import { Tilt } from './motion'
@@ -62,8 +62,7 @@ export function Openings() {
                   <Tilt className="card">
                     <div className="card-art">
                       <span className="card-floor" />
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={`/objects/${slug(SUBJECTS[s])}.webp`} alt="" width={420} height={420} />
+                      <Art subject={s} />
                     </div>
                     <div className="card-text">
                       <h3>{o.title}</h3>
@@ -110,4 +109,30 @@ export function Openings() {
       </div>
     </section>
   )
+}
+
+/** The subject's object, drawn in 3D once the card comes near the screen. */
+function Art({ subject }: { subject: number }) {
+  const ref = useRef<HTMLImageElement>(null)
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let dead = false
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return
+        io.disconnect()
+        void import('@/three/snap').then(({ snap }) => snap(subject)).then((u) => !dead && setSrc(u))
+      },
+      { rootMargin: '600px 0px' },
+    )
+    io.observe(el)
+    return () => {
+      dead = true
+      io.disconnect()
+    }
+  }, [subject])
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img ref={ref} src={src || undefined} alt="" width={360} height={360} data-on={src ? 'yes' : ''} />
 }

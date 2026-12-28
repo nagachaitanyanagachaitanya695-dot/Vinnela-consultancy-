@@ -3,8 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { OPENINGS, REGIONS, subjectOf } from '@/lib/content'
 import { director } from '@/lib/director'
 
-/** Pictures of the same places, for browsers without WebGL. */
-const FLAT: [number, string][] = [[1, 'hero'], [2, 'states'], [3, 'subjects'], [4, 'teachers'], [5, 'schools'], [6, 'process'], [7, 'register'], [8, 'about'], [9, 'contact'], [10, 'end']]
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The 3D world, fixed behind the page, and the opening scene. */
@@ -58,7 +56,7 @@ export function Stage() {
         if (el.clientWidth === cw && el.clientHeight === ch) return
         cw = el.clientWidth
         ch = el.clientHeight
-        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1.5 : 1.75))
+        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1 : 1.75))
         director.wake()
       }
       size()
@@ -125,26 +123,10 @@ export function Stage() {
     }
   }, [])
 
-  useEffect(() => {
-    if (mode !== 'flat') return
-    const pics = document.querySelectorAll<HTMLElement>('.flat img')
-    return director.follow((d) => {
-      let at = 0
-      FLAT.forEach(([v], i) => d.s >= v - 0.5 && (at = i))
-      pics.forEach((p, i) => (p.style.opacity = i === at ? '1' : '0'))
-    })
-  }, [mode])
 
   return (
     <div className="stage" data-mode={mode} aria-hidden>
-      {mode === 'flat' && (
-        <div className="flat">
-          {FLAT.map(([, k]) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={k} src={`/stage/${k}.webp`} alt="" />
-          ))}
-        </div>
-      )}
+      {mode === 'flat' && <div className="flat" />}
       <canvas ref={canvas} />
       <p className="loading">
         Opening the book <span ref={count}>0</span>%

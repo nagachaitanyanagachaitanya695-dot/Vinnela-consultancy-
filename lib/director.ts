@@ -35,6 +35,7 @@ class Director {
   private last = 0
   private lastY = 0
   private tint = ''
+  private tintAt = 0
   private fns = new Set<(d: Director, dt: number) => void>()
   private off: (() => void)[] = []
 
@@ -106,8 +107,10 @@ class Director {
     if (w) {
       w.goal = this.s
       w.tick(dt)
-      const t = `#${w.tint.a.getHexString()},#${w.tint.b.getHexString()}`
+      // Changing a variable on <html> restyles the whole page, so do it a few times a second at most.
+      const t = now - this.tintAt > (w.lite ? 400 : 120) ? `#${w.tint.a.getHexString()},#${w.tint.b.getHexString()}` : this.tint
       if (t !== this.tint) {
+        this.tintAt = now
         this.tint = t
         const [a, b] = t.split(',')
         document.documentElement.style.setProperty('--a', a)
