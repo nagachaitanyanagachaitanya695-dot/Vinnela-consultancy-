@@ -8,7 +8,6 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** The 3D world, fixed behind the page, and the opening scene. */
 export function Stage() {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const count = useRef<HTMLSpanElement>(null)
   const [mode, setMode] = useState<'load' | 'live' | 'flat'>('load')
 
   useEffect(() => {
@@ -30,6 +29,8 @@ export function Stage() {
       setTimeout(() => root.classList.add('settled'), 2600)
     }
 
+    // The page shows at once; the 3D world fades in behind it when it is built.
+    show()
     director.start(el, still)
     if (mouse && !still)
       void import('lenis').then(({ default: Lenis }) => {
@@ -76,15 +77,10 @@ export function Stage() {
       if (!still) director.world = w
       await w.prepare((v) => {
         w.load(v)
-        if (count.current) count.current.textContent = String(Math.round(v * 100))
       })
       if (dead) return
       director.world = w
-      while (!w.written && !hurry && !dead) await wait(60)
-      if (!hurry) await wait(420)
-      if (dead) return
-      w.open(still || scrollY > innerHeight * 0.4)
-      show()
+      w.open(still || hurry || scrollY > innerHeight * 0.4)
       setMode('live')
       director.wake()
       if (process.env.NODE_ENV !== 'production') Object.assign(window, { world: w, director })
@@ -128,9 +124,6 @@ export function Stage() {
     <div className="stage" data-mode={mode} aria-hidden>
       {mode === 'flat' && <div className="flat" />}
       <canvas ref={canvas} />
-      <p className="loading">
-        Opening the book <span ref={count}>0</span>%
-      </p>
     </div>
   )
 }
