@@ -5,6 +5,19 @@ import { GLYPHS } from './data/glyphs'
 
 export type Mat = 'gold' | 'chrome' | 'blue' | 'sky' | 'white' | 'ink' | 'red' | 'green' | 'wood' | 'pink' | 'glass' | 'amber' | 'glowBlue' | 'glowGold' | 'glowPink' | 'glowMint' | 'glowWhite'
 
+/** Values every solid thing reads. One object, so a change here reaches all of them. */
+export const light = {
+  uEnv: { value: null as THREE.Texture | null },
+  uFogC: { value: new THREE.Color('#02030a') },
+  uFog: { value: new THREE.Vector2(24, 62) },
+  uKeyC: { value: new THREE.Color('#dfe8ff') },
+  uFillC: { value: new THREE.Color('#5b9bff') },
+  uRimA: { value: new THREE.Color('#ffc24d') },
+  uRimB: { value: new THREE.Color('#5b9bff') },
+  uLampP: { value: new THREE.Vector3() },
+  uLampC: { value: new THREE.Color(0, 0, 0) },
+}
+
 /** Dark studio with long softboxes: gives metal and gloss their bright edges. */
 export function studio(renderer: THREE.WebGLRenderer) {
   const s = new THREE.Scene()
@@ -23,42 +36,186 @@ export function studio(renderer: THREE.WebGLRenderer) {
   panel('#ffffff', 5, 1.2, 5, -5.5, 3.5, 6.5)
   panel('#7ad8ff', 4, 6, 1, -3, -5, 6)
   panel('#ff5c9d', 3, 5, 1, 4, -4, -6)
-  const p = new THREE.PMREMGenerator(renderer)
-  const t = p.fromScene(s, 0.03).texture
-  p.dispose()
+  const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
+  const cam = new THREE.CubeCamera(0.1, 40, rt)
+  cam.update(renderer, s)
   s.traverse((o) => {
     const m = o as THREE.Mesh
     m.geometry?.dispose()
     ;(m.material as THREE.Material)?.dispose()
   })
-  return t
+  light.uEnv.value = rt.texture
+  return rt
+}
+
+const glossV = /* glsl */ `
+attribute vec4 aC;
+attribute vec2 aS;
+uniform vec3 uC;
+uniform vec3 uS;
+uniform float uVert;
+uniform mat3 uUv;
+varying vec3 vN, vP, vC;
+varying vec3 vS;
+varying vec2 vU;
+void main() {
+  vec4 p = vec4(position, 1.);
+  vec3 n = normal;
+  #ifdef USE_INSTANCING
+    p = instanceMatrix * p;
+    n = mat3(instanceMatrix) * n;
+  #endif
+  p = modelMatrix * p;
+  vP = p.xyz;
+  vN = mat3(modelMatrix) * n;
+  vU = (uUv * vec3(uv, 1.)).xy;
+  vC = mix(uC, aC.rgb * aC.rgb, uVert);
+  vS = mix(uS, vec3(aC.a, aS), uVert);
+  gl_Position = projectionMatrix * viewMatrix * p;
+}`
+
+/** Gloss, metal, paper and neon in one small program: phones compile it once. */
+const glossF = /* glsl */ `
+uniform samplerCube uEnv;
+uniform sampler2D uMap;
+uniform vec3 uFogC, uKeyC, uFillC, uRimA, uRimB, uLampP, uLampC, uGlow;
+uniform vec2 uFog;
+uniform float uO, uTwo, uEnvK, uLit;
+varying vec3 vN, vP, vC;
+varying vec3 vS;
+varying vec2 vU;
+void main() {
+  vec3 toEye = cameraPosition - vP;
+  float far = length(toEye);
+  vec3 V = toEye / far;
+  vec3 N = normalize(vN);
+  float nv = dot(N, V);
+  N *= mix(1., nv < 0. ? -1. : 1., uTwo);
+  nv = clamp(mix(nv, abs(nv), uTwo), 0., 1.);
+  vec3 base = vC * texture2D(uMap, vU).rgb;
+  float metal = vS.x;
+  float rough = vS.y;
+  float inv = 1. - nv;
+  float inv2 = inv * inv;
+  vec3 f0 = mix(vec3(.045), base, metal);
+  vec3 F = f0 + (max(vec3(1. - rough), f0) - f0) * inv2 * inv2 * inv;
+  vec3 env = textureLod(uEnv, reflect(-V, N), rough * 7.5).rgb * uEnvK;
+  vec3 key = normalize(vec3(-.45, .68, .58));
+  float k = max(dot(N, key), 0.);
+  float b = max(dot(N, vec3(.92, .12, .37)), 0.);
+  vec3 L = uLampP - vP;
+  float d2 = dot(L, L);
+  vec3 lamp = uLampC * (.25 + .75 * max(dot(N, L * inversesqrt(d2 + .001)), 0.)) / (1. + d2 * .22);
+  vec3 sky = mix(vec3(.04, .05, .12), vec3(.3, .36, .56), N.y * .5 + .5) * uLit;
+  vec3 c = base * (1. - metal) * (sky + uKeyC * k * uLit + uFillC * b * .55 * uLit + lamp);
+  float sp = pow(max(dot(N, normalize(key + V)), 0.), mix(220., 8., rough)) * mix(2.6, .1, rough);
+  c += F * (env * mix(.4, 1., uLit) + uKeyC * sp * uLit) + base * metal * (lamp * .6 + (sky * .55 + uKeyC * k * .34 + uFillC * b * .1) * uLit);
+  c += mix(uRimB, uRimA, smoothstep(-.4, .4, N.x)) * inv2 * inv2 * .8 * (1. - rough * .8) * uLit;
+  c = mix(c, base * 2.1, vS.z) + uGlow;
+  c = mix(c, uFogC, smoothstep(uFog.x, uFog.y, far));
+  gl_FragColor = vec4(c, clamp(uO + (1. - uO) * inv2 * .8, 0., 1.));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`
+
+const blank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+blank.needsUpdate = true
+
+export interface Gloss {
+  color?: THREE.ColorRepresentation
+  metal?: number
+  rough?: number
+  /** 1 is neon: no shading at all. */
+  glow?: number
+  map?: THREE.Texture
+  opacity?: number
+  env?: number
+  /** Read colour and finish from the geometry. */
+  vert?: boolean
+  /** Shade both faces towards the reader. */
+  two?: boolean
+  /** How much of the studio light reaches it. */
+  lit?: number
+}
+export function gloss(o: Gloss = {}) {
+  const glass = o.opacity !== undefined && o.opacity < 1
+  if (o.map) o.map.updateMatrix()
+  return new THREE.ShaderMaterial({
+    vertexShader: glossV,
+    fragmentShader: glossF,
+    uniforms: {
+      ...light,
+      uC: { value: new THREE.Color(o.color ?? '#ffffff') },
+      uS: { value: new THREE.Vector3(o.metal ?? 0, o.rough ?? 0.4, o.glow ?? 0) },
+      uVert: { value: o.vert ? 1 : 0 },
+      uMap: { value: o.map ?? blank },
+      uUv: { value: o.map ? o.map.matrix : new THREE.Matrix3() },
+      uO: { value: o.opacity ?? 1 },
+      uTwo: { value: o.two ? 1 : 0 },
+      uEnvK: { value: o.env ?? 1.15 },
+      uLit: { value: o.lit ?? 1 },
+      uGlow: { value: new THREE.Color(0, 0, 0) },
+    },
+    transparent: glass,
+    depthWrite: !glass,
+    side: o.two || glass ? THREE.DoubleSide : THREE.FrontSide,
+  })
+}
+
+/** Plain light: neon rims, rings and lines. */
+export function neon(color: THREE.ColorRepresentation, k = 1, o: { opacity?: number; add?: boolean } = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: `varying vec3 vC; uniform vec3 uC; void main() {
+      vec4 p = vec4(position, 1.); vC = uC;
+      #ifdef USE_INSTANCING
+        p = instanceMatrix * p;
+      #endif
+      #ifdef USE_INSTANCING_COLOR
+        vC *= instanceColor;
+      #endif
+      gl_Position = projectionMatrix * modelViewMatrix * p;
+    }`,
+    fragmentShader: `varying vec3 vC; uniform float uO; void main() {
+      gl_FragColor = vec4(vC * uO, uO);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+    uniforms: { uC: { value: new THREE.Color(color).multiplyScalar(k) }, uO: { value: o.opacity ?? 1 } },
+    transparent: !!o.add,
+    depthWrite: !o.add,
+    blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending,
+    side: o.add ? THREE.DoubleSide : THREE.FrontSide,
+  })
+}
+
+/** Colour, metal, roughness, glow. */
+const FINISH: Record<Mat, [string, number, number, number]> = {
+  gold: ['#ffa928', 1, 0.2, 0],
+  chrome: ['#dfe8ff', 1, 0.12, 0],
+  blue: ['#1c46ff', 0.35, 0.2, 0],
+  sky: ['#3fa9ff', 0.3, 0.22, 0],
+  white: ['#c9d1e6', 0.05, 0.36, 0],
+  ink: ['#0b1030', 0.55, 0.28, 0],
+  red: ['#e0263f', 0.25, 0.26, 0],
+  green: ['#10a66a', 0.3, 0.25, 0],
+  wood: ['#8a4a22', 0.08, 0.42, 0],
+  pink: ['#ff4f93', 0.3, 0.24, 0],
+  glass: ['#9cc4ff', 0.1, 0.05, 0],
+  amber: ['#ffa21f', 0.1, 0.1, 0.45],
+  glowBlue: ['#4f86ff', 0, 1, 1],
+  glowGold: ['#ffb63a', 0, 1, 1],
+  glowPink: ['#ff5c9d', 0, 1, 1],
+  glowMint: ['#4df0c0', 0, 1, 1],
+  glowWhite: ['#ffffff', 0, 1, 1],
 }
 
 export class Matter {
-  of: Record<Mat, THREE.Material>
   halo: THREE.CanvasTexture
+  /** Reads its look from the geometry, so one mesh can hold every solid part of an object. */
+  solid = gloss({ vert: true })
+  clear = gloss({ vert: true, opacity: 0.22, env: 2.2 })
+  amber = gloss({ vert: true, opacity: 0.8 })
   constructor() {
-    const std = (color: string, metalness: number, roughness: number, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity: 1.15, ...o })
-    const glow = (c: string, k: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), toneMapped: true, fog: true })
-    this.of = {
-      gold: std('#ffb63a', 1, 0.24, { emissive: '#ff9a1f', emissiveIntensity: 0.1 }),
-      chrome: std('#dfe8ff', 1, 0.12),
-      blue: std('#1c46ff', 0.35, 0.2),
-      sky: std('#3fa9ff', 0.3, 0.22),
-      white: std('#c9d1e6', 0.05, 0.36),
-      ink: std('#0b1030', 0.55, 0.28),
-      red: std('#e0263f', 0.25, 0.26),
-      green: std('#10a66a', 0.3, 0.25),
-      wood: std('#8a4a22', 0.08, 0.42),
-      pink: std('#ff4f93', 0.3, 0.24),
-      glass: std('#9cc4ff', 0.1, 0.04, { transparent: true, opacity: 0.24, envMapIntensity: 2.4, depthWrite: false, side: THREE.DoubleSide }),
-      amber: std('#ffa21f', 0.1, 0.1, { transparent: true, opacity: 0.78, emissive: '#ff7a00', emissiveIntensity: 0.9 }),
-      glowBlue: glow('#4f86ff', 2.3),
-      glowGold: glow('#ffb63a', 2.1),
-      glowPink: glow('#ff5c9d', 2.1),
-      glowMint: glow('#4df0c0', 1.9),
-      glowWhite: glow('#ffffff', 1.7),
-    }
     const c = document.createElement('canvas')
     c.width = c.height = 128
     const g = c.getContext('2d')!
@@ -70,6 +227,10 @@ export class Matter {
     g.fillStyle = r
     g.fillRect(0, 0, 128, 128)
     this.halo = new THREE.CanvasTexture(c)
+  }
+  of(k: Mat) {
+    const [color, metal, rough, glow] = FINISH[k]
+    return gloss({ color, metal, rough, glow })
   }
   /** Soft light around a bright thing. */
   aura(color: string, size: number, opacity = 0.6) {
@@ -149,14 +310,34 @@ export class Thing {
     return [...this.bag].flatMap(([k, l]) => l.map((g) => [k, g] as const))
   }
   build(matter: Matter) {
-    const g = new THREE.Group()
+    const out = new THREE.Group()
+    const heap: Record<'solid' | 'clear' | 'amber', THREE.BufferGeometry[]> = { solid: [], clear: [], amber: [] }
     for (const [k, list] of this.bag) {
-      const mesh = new THREE.Mesh(mergeGeometries(list, false), matter.of[k])
-      if (k === 'glass') mesh.renderOrder = 3
-      g.add(mesh)
-      list.forEach((l) => l.dispose())
+      const [color, metal, rough, glow] = FINISH[k]
+      const c = new THREE.Color(color)
+      const px = [Math.sqrt(c.r), Math.sqrt(c.g), Math.sqrt(c.b), metal].map((v) => Math.round(v * 255))
+      const fin = [rough, glow].map((v) => Math.round(v * 255))
+      for (const g of list) {
+        const n = g.attributes.position.count
+        const a = new Uint8Array(n * 4)
+        const b = new Uint8Array(n * 2)
+        for (let i = 0; i < n; i++) {
+          a.set(px, i * 4)
+          b.set(fin, i * 2)
+        }
+        g.setAttribute('aC', new THREE.BufferAttribute(a, 4, true))
+        g.setAttribute('aS', new THREE.BufferAttribute(b, 2, true))
+        heap[k === 'glass' ? 'clear' : k === 'amber' ? 'amber' : 'solid'].push(g)
+      }
     }
-    return g
+    for (const k of ['solid', 'amber', 'clear'] as const) {
+      if (!heap[k].length) continue
+      const mesh = new THREE.Mesh(mergeGeometries(heap[k], false), matter[k])
+      mesh.renderOrder = k === 'clear' ? 3 : k === 'amber' ? 2 : 0
+      out.add(mesh)
+      heap[k].forEach((g) => g.dispose())
+    }
+    return out
   }
 }
 

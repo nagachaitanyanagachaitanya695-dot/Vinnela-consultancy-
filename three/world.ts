@@ -1,10 +1,9 @@
 import * as THREE from 'three'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import type { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { Dust } from './dust'
-import { Matter, studio } from './matter'
+import { Flow } from './flow'
+import { light, Matter, studio } from './matter'
 import * as S from './scenes'
 import { ORDER, STOPS, VIEWS, type View } from './views'
 
@@ -17,15 +16,24 @@ const smooth = (v: number) => {
   return x * x * (3 - 2 * x)
 }
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt))
-const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+
+/** Seconds: the galaxy turns, gathers into the name, the name is held, the book opens. */
+const GALAXY = 1.15
+const GATHER = 1.5
+const HOLD = 1.25
+const FLIGHT = 2.7
 
 export interface WorldOptions {
-  fonts: { latin: string; script: string; hand: string }
   pins: S.Pin[]
   /** Phones and slow machines: fewer grains, no bloom. */
   lite: boolean
   /** Reduced motion: no intro, no drifting. */
   still: boolean
+}
+export interface Fonts {
+  latin: string
+  script: string
+  hand: string
 }
 
 interface Pose {
@@ -40,12 +48,13 @@ export class World {
   /** Where the page wants to be, in views; `s` is where the camera is. */
   goal = 1
   s = 0
-  covered = false
   region = -1
   turn = 0
   walk = 0
   door = 0
   opened = false
+  /** Scroll speed in screens per second: the lens widens and the ribbons spread. */
+  rush = 0
   /** Accent colours of the chapter on screen, for the page to pick up. */
   tint = { a: new THREE.Color('#ffc24d'), b: new THREE.Color('#5b9bff') }
 
@@ -56,11 +65,12 @@ export class World {
   private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 90)
   private composer: EffectComposer | null = null
   private bloom: UnrealBloomPass | null = null
+  private env: THREE.WebGLCubeRenderTarget
   private chapters: S.Chapter[] = []
+  private fresh: S.Chapter[] = []
   private matter: Matter
   private dust: Dust
-  private key = new THREE.DirectionalLight('#dfe8ff', 1.7)
-  private fill = new THREE.DirectionalLight('#ffffff', 0.7)
+  private flow: Flow
   private flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   private a: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
   private b: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
@@ -68,25 +78,32 @@ export class World {
   private bg = new THREE.Color()
   private c2 = new THREE.Color()
   private t = 0
-  private intro = 0
+  private clock = 0
   private gather = 0
-  private loaded = 0
+  private held = 0
+  private intro = 0
+  private named = false
   private sTurn = 0
   private sWalk = 0
   private sDoor = 0
   private pulse = 0
   private wave = 9
+  private spin = 0
+  private zoom = 0
   private want = new THREE.Vector2()
   private ptr = new THREE.Vector2()
+  private finger = false
   private ray = new THREE.Raycaster()
   private plane = new THREE.Plane()
   private tmp = new THREE.Vector3()
   private w = 1
   private h = 1
-  private dpr = 1
+  private dpr = 0
   private cap = 2
-  private slow = 0
-  private fast = 0
+  private pace = 1 / 60
+  private seen = 0
+  private calm = 0
+  private skip = 0
   private dead = false
 
   constructor(canvas: HTMLCanvasElement, private o: WorldOptions) {
@@ -96,68 +113,85 @@ export class World {
     r.toneMapping = THREE.ACESFilmicToneMapping
     r.toneMappingExposure = 1.12
     r.info.autoReset = false
-    this.scene.environment = studio(r)
+    this.env = studio(r)
     this.scene.background = this.bg.set('#02030a')
-    this.scene.fog = new THREE.Fog('#02030a', 24, 62)
     this.matter = new Matter()
-    this.dust = new Dust(o.lite ? 9000 : 26000, o.fonts.latin)
-    this.key.position.set(-6, 9, 8)
-    this.fill.position.set(7, 2, 5)
-    this.scene.add(this.dust.points, this.key, this.key.target, this.fill, this.fill.target, this.camera)
+    this.dust = new Dust(o.lite ? 11000 : 28000)
+    this.flow = new Flow(o.lite)
+    this.scene.add(this.dust.points, this.flow.mesh, this.camera)
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }))
     this.flash.position.z = -0.5
     this.flash.renderOrder = 99
     this.flash.visible = false
     this.camera.add(this.flash)
-    if (!o.lite) {
-      const target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 })
-      this.composer = new EffectComposer(r, target)
-      this.composer.addPass(new RenderPass(this.scene, this.camera))
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.34, 0.6, 0.92)
-      this.composer.addPass(this.bloom)
-      this.composer.addPass(new OutputPass())
-    }
   }
 
-  /** Builds chapter by chapter, giving the browser a frame between each. */
-  async prepare(step: (done: number) => void) {
+  /** Bloom, for machines that can afford it. */
+  private async shine() {
+    const [{ EffectComposer }, { OutputPass }, { RenderPass }, { UnrealBloomPass }] = await Promise.all([
+      import('three/examples/jsm/postprocessing/EffectComposer.js'),
+      import('three/examples/jsm/postprocessing/OutputPass.js'),
+      import('three/examples/jsm/postprocessing/RenderPass.js'),
+      import('three/examples/jsm/postprocessing/UnrealBloomPass.js'),
+    ])
+    if (this.dead) return
+    const target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 })
+    const c = new EffectComposer(this.renderer, target)
+    c.addPass(new RenderPass(this.scene, this.camera))
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.36, 0.6, 0.9)
+    c.addPass(this.bloom)
+    c.addPass(new OutputPass())
+    this.composer = c
+    this.apply()
+  }
+
+  /** Builds chapter by chapter in small slices, so the intro and scrolling never stop. */
+  async prepare(fonts: Fonts, pause: () => Promise<unknown>) {
+    let mark = performance.now()
+    const rest = async () => {
+      if (performance.now() - mark < (this.lite ? 5 : 8)) return
+      await pause()
+      if (this.dead) throw new Error('gone')
+      mark = performance.now()
+    }
+    if (!this.lite) await this.shine()
+    this.dust.write(fonts.latin)
+    this.named = true
+    await rest()
     S.setGain(this.lite ? 0.45 : 1)
-    const kit: S.Kit = { m: this.matter, q: this.lite ? 0.6 : 1, pins: this.o.pins, ...this.o.fonts }
+    const kit: S.Kit = { m: this.matter, q: this.lite ? 0.55 : 1, pins: this.o.pins, rest, ...fonts }
+    const filled = this.dust.fill(fonts.latin, rest)
+    // The place the reader is looking at comes first.
     const make = [S.hero, S.map, S.subjects, S.room, S.process, S.desk, S.world]
-    for (const [i, f] of make.entries()) {
-      const c = f(kit)
-      this.chapters.push(c)
+    const at = [1, 2, 3, 4.5, 6, 7, 8.5]
+    const order = make.map((f, i) => ({ f, d: Math.abs(at[i] - this.goal) + (at[i] < this.goal ? 0.4 : 0) })).sort((x, y) => x.d - y.d)
+    for (const { f } of order) {
+      const c = await f(kit)
+      c.group.visible = false
       this.scene.add(c.group)
-      const seen = this.chapters.map((q) => q.group.visible)
-      this.chapters.forEach((q) => (q.group.visible = q === c))
-      this.place(ORDER[Math.max(0, Math.floor(c.from + 1.2))], this.a)
-      this.camera.position.copy(this.a.pos)
-      this.camera.lookAt(this.a.look)
-      await this.renderer.compileAsync(this.scene, this.camera).catch(() => {})
+      if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer)
+      const ready = this.renderer.compileAsync(c.group, this.camera, this.scene)
+      this.renderer.setRenderTarget(null)
+      await Promise.race([ready.catch(() => {}), new Promise((r) => setTimeout(r, 2500))])
       if (this.dead) return
-      this.chapters.forEach((q, j) => (q.group.visible = seen[j]))
-      step((i + 1) / make.length)
-      await frame()
+      this.fresh.push(c)
+      await pause()
       if (this.dead) return
+      mark = performance.now()
     }
+    await filled
   }
 
-  /** How much is ready, 0 to 1. The dust writes the name at that pace. */
-  load(v: number) {
-    this.loaded = v
-  }
-  /** True once the name can be read. */
-  get written() {
-    return this.gather > 0.985
-  }
-
-  /** Open the book. `now` skips the flight in. */
+  /** Skip what is left of the intro. */
   open(now = false) {
-    this.opened = true
     if (now) {
+      this.opened = true
       this.intro = 1
       this.gather = 1
       this.s = this.goal
+    } else if (!this.opened && this.chapters.length) {
+      this.gather = 1
+      this.opened = true
     }
   }
   get ready() {
@@ -166,13 +200,23 @@ export class World {
 
   point(x: number, y: number) {
     this.want.set(x, y)
+    this.finger = true
+  }
+  /** The finger left the glass. */
+  lift() {
+    this.finger = false
+    this.want.set(0, 0)
+  }
+  /** Turn what is on stage; `v` is in radians. */
+  drag(v: number) {
+    this.spin = Math.max(-0.35, Math.min(0.35, this.spin * 0.4 + v))
   }
 
   resize(w: number, h: number, cap: number) {
     this.w = w
     this.h = h
     this.cap = cap
-    this.dpr = Math.min(this.dpr === 1 ? cap : this.dpr, cap)
+    this.dpr = this.dpr ? Math.min(this.dpr, cap) : cap
     this.apply()
   }
   private apply() {
@@ -185,6 +229,7 @@ export class World {
     }
     this.camera.aspect = this.w / this.h
     this.camera.updateProjectionMatrix()
+    this.flow.u.uWide.value = this.w < this.h ? 0.62 : 1.25
   }
 
   private place(name: (typeof ORDER)[number], out: Pose) {
@@ -204,8 +249,9 @@ export class World {
       out.look.z += (STOPS[i][2] + (STOPS[i + 1][2] - STOPS[i][2]) * e) * 0.6
     }
     const amp = this.still ? 0 : name === 'void' ? 0.4 : 1
-    const az = (v.az + this.ptr.x * 5 * amp) * RAD
-    const el = (v.el - this.ptr.y * 3 * amp) * RAD
+    const drift = this.still ? 0 : Math.sin(this.t * 0.35) * 1.6
+    const az = (v.az + (this.ptr.x * 6 + drift) * amp) * RAD
+    const el = (v.el - this.ptr.y * 3.5 * amp) * RAD
     out.pos.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(out.look)
     out.ox = l + r - 1
     out.oy = 1 - (t + b)
@@ -225,12 +271,14 @@ export class World {
     this.look.lerpVectors(this.a.look, this.b.look, e)
     // Swing a little on the way so the flight is a curve, not a rail.
     const m = Math.sin(f * Math.PI)
-    if (A !== 'teachers') {
+    if (A !== 'teachers' && A !== 'void') {
       cam.position.x += m * (i % 2 ? 2.6 : -2.6)
       cam.position.y += m * 1.2
     }
-    cam.up.set(m * (i % 2 ? -0.09 : 0.09), 1, 0)
+    cam.up.set(m * (i % 2 ? -0.09 : 0.09) * (A === 'void' ? 3 : 1), 1, 0)
     cam.lookAt(this.look)
+    this.zoom += (Math.min(1, Math.abs(this.rush) * 0.32) - this.zoom) * 0.08
+    cam.fov = FOV + this.zoom * 9
     const p = cam.projectionMatrix.elements
     cam.updateProjectionMatrix()
     p[8] = -(this.a.ox + (this.b.ox - this.a.ox) * e)
@@ -240,27 +288,26 @@ export class World {
     const va = VIEWS[A]
     const vb = VIEWS[B]
     this.bg.set(va.bg).lerp(this.c2.set(vb.bg), e)
-    ;(this.scene.fog as THREE.Fog).color.copy(this.bg)
     const dist = cam.position.distanceTo(this.look)
-    ;(this.scene.fog as THREE.Fog).near = Math.max(20, dist + 8)
-    ;(this.scene.fog as THREE.Fog).far = Math.max(46, dist + 34)
+    light.uFogC.value.copy(this.bg)
+    light.uFog.value.set(Math.max(20, dist + 8), Math.max(46, dist + 34))
     this.tint.a.set(va.a).lerp(this.c2.set(vb.a), e)
     this.tint.b.set(va.b).lerp(this.c2.set(vb.b), e)
+    light.uRimA.value.copy(this.tint.a)
+    light.uRimB.value.copy(this.tint.b)
     const u = this.dust.u
     u.uA.value.copy(this.tint.a)
     u.uB.value.copy(this.tint.b)
     u.uD.value = s < 0.001 ? smooth(this.gather) * 0.9999 : va.dust + (vb.dust - va.dust) * Math.min(0.9999, f)
-    u.uPx.value = this.h * this.dpr * 0.034 * (this.lite ? 1.25 : 1)
+    u.uPx.value = this.h * this.dpr * 0.034 * (this.lite ? 1.1 : 1)
     u.uReg.value = this.region
     u.uFar.value = dist
-    this.key.target.position.copy(this.look)
-    this.key.position.copy(this.look).add(this.tmp.set(-6, 9, 8))
-    this.fill.target.position.copy(this.look)
-    this.fill.position.copy(this.look).add(this.tmp.set(8, 1, 3))
-    this.fill.color.copy(this.tint.b)
+    this.flow.u.uA.value.copy(this.tint.a)
+    this.flow.u.uB.value.copy(this.tint.b)
+    this.flow.u.uOn.value = smooth((s - 0.35) / 0.5) * (this.lite ? 0.5 : 0.62) * (1 - smooth((s - 9.2) / 0.6) * 0.5)
     const inRoom = smooth((s - 4.2) / 0.4) * (1 - smooth((s - 5.3) / 0.4))
-    this.key.intensity = 1.5 - inRoom * 1.1
-    this.fill.intensity = 0.9 - inRoom * 0.5
+    light.uKeyC.value.set('#dfe8ff').multiplyScalar(1.05 - inRoom * 0.75)
+    light.uFillC.value.copy(this.tint.b).multiplyScalar(0.8 - inRoom * 0.4)
     const fl = Math.exp(-Math.pow((s - 4.42) / 0.11, 2)) * 0.88
     this.flash.visible = fl > 0.01
     this.flash.material.opacity = fl
@@ -268,12 +315,15 @@ export class World {
 
   tick(dt: number) {
     if (this.dead) return
-    if (this.covered) return
     this.t += this.still ? 0 : dt
-    if (!this.opened) this.gather = Math.min(this.loaded, this.gather + dt / 1.5)
-    else this.gather = 1
+    this.clock += dt
+    if (!this.opened) {
+      if (this.clock > GALAXY && this.named) this.gather = Math.min(1, this.gather + dt / GATHER)
+      if (this.gather >= 1) this.held += dt
+      if (this.held > HOLD && this.chapters.length) this.opened = true
+    }
     if (this.opened && this.intro < 1) {
-      this.intro = Math.min(1, this.intro + dt / 2.9)
+      this.intro = Math.min(1, this.intro + dt / FLIGHT)
       this.s = Math.min(this.goal, 1) * smooth(this.intro * 1.12)
       if (this.intro >= 1) this.s = Math.min(this.goal, 1)
     } else if (this.opened) {
@@ -286,26 +336,60 @@ export class World {
     this.sWalk = this.still ? this.walk : damp(this.sWalk, this.walk, 6, dt)
     this.sDoor = this.still ? this.door : damp(this.sDoor, Math.max(this.door, smooth((this.s - 4) / 0.35)), 5, dt)
     this.pulse = damp(this.pulse, 0, 2.2, dt)
+    this.spin = damp(this.spin, 0, 2.6, dt)
     this.wave = Math.min(9, this.wave + dt)
+    // Slow machines draw every other frame; the page itself keeps its own pace.
+    if (this.skip && this.intro >= 1 && (this.skip = 3 - this.skip) === 2) return
     this.shoot()
 
     const u = this.dust.u
     u.uT.value = this.t
     u.uPulse.value = this.pulse
     u.uWave.value.w = this.wave
+    u.uSweep.value = -13 + this.held * 21
+    this.flow.u.uT.value = this.t
+    this.flow.u.uPush.value = this.pulse + this.zoom * 0.7
     this.camera.updateMatrixWorld()
-    this.camera.getWorldDirection(this.tmp)
-    this.plane.setFromNormalAndCoplanarPoint(this.tmp, this.look)
-    this.ray.setFromCamera(this.want, this.camera)
-    if (!this.lite && this.ray.ray.intersectPlane(this.plane, this.tmp)) u.uPtr.value.lerp(this.tmp, 1 - Math.exp(-dt * 9))
+    if (this.finger) {
+      this.camera.getWorldDirection(this.tmp)
+      this.plane.setFromNormalAndCoplanarPoint(this.tmp, this.look)
+      this.ray.setFromCamera(this.want, this.camera)
+      if (this.ray.ray.intersectPlane(this.plane, this.tmp)) u.uPtr.value.lerp(this.tmp, 1 - Math.exp(-dt * 9))
+    } else u.uPtr.value.y -= dt * 30
 
-    const f: S.Frame = { t: this.t, dt, s: this.s, open: this.intro, px: this.ptr.x, py: this.ptr.y, region: this.region, turn: this.sTurn, walk: this.sWalk, door: this.sDoor, pulse: this.pulse }
+    if (this.fresh.length) this.warm(this.fresh.shift()!)
+    S.lamp.clear()
+    const f: S.Frame = { t: this.t, dt, s: this.s, open: this.intro, px: this.ptr.x, py: this.ptr.y, region: this.region, turn: this.sTurn, walk: this.sWalk, door: this.sDoor, pulse: this.pulse, drag: this.spin }
     for (const c of this.chapters) {
-      c.group.visible = this.s > c.from && this.s < c.to
+      c.group.visible = this.s > c.from && this.s < c.to && this.s > 0.02
       if (c.group.visible) c.tick(f)
     }
     this.draw()
     this.govern(dt)
+  }
+
+  /** Hands a new chapter to the graphics chip through a single pixel, so it does not stutter on arrival. */
+  private warm(c: S.Chapter) {
+    const r = this.renderer
+    const hidden: THREE.Object3D[] = []
+    const culled: THREE.Object3D[] = []
+    c.group.visible = true
+    c.group.traverse((o) => {
+      if (!o.visible) hidden.push(o)
+      if (o.frustumCulled) culled.push(o)
+      o.visible = true
+      o.frustumCulled = false
+    })
+    this.chapters.forEach((q) => (q.group.visible = false))
+    r.setRenderTarget(this.composer ? this.composer.readBuffer : null)
+    r.setScissorTest(true)
+    r.setScissor(0, 0, 1, 1)
+    r.render(this.scene, this.camera)
+    r.setScissorTest(false)
+    r.setRenderTarget(null)
+    hidden.forEach((o) => (o.visible = false))
+    culled.forEach((o) => (o.frustumCulled = true))
+    this.chapters.push(c)
   }
 
   draw() {
@@ -316,27 +400,26 @@ export class World {
 
   /** Trade sharpness for smoothness on slow machines, and back again. */
   private govern(dt: number) {
-    if (this.still || dt > 0.09 || this.intro < 1) return
-    if (dt > 1 / 42) {
-      this.slow++
-      this.fast = 0
-    } else {
-      this.fast++
-      this.slow = Math.max(0, this.slow - 1)
-    }
-    if (this.slow > 26) {
-      this.slow = 0
-      if (this.dpr > 0.95) {
-        this.dpr = Math.max(0.8, this.dpr * 0.8)
-        this.apply()
-      } else if (this.composer) {
+    if (this.still || this.intro < 1 || this.fresh.length) return
+    this.pace += (Math.min(dt, 0.25) - this.pace) * 0.08
+    if (++this.seen < 24) return
+    this.seen = 0
+    const u = this.dust.u.uKeep
+    if (this.pace > 1 / 45) {
+      this.calm = 0
+      if (this.composer) {
         this.composer.dispose()
         this.bloom!.dispose()
         this.composer = null
-      }
-    } else if (this.fast > 900 && this.dpr < this.cap) {
-      this.fast = 0
-      this.dpr = Math.min(this.cap, this.dpr * 1.15)
+      } else if (this.dpr > 0.8) {
+        this.dpr = Math.max(0.75, this.dpr * 0.82)
+        this.apply()
+      } else if (u.value > 0.5) u.value -= 0.25
+      else if (this.pace > 1 / 28 && !this.skip) this.skip = 1
+      this.pace = 1 / 60
+    } else if (this.pace < 1 / 56 && this.lite && this.dpr < this.cap && ++this.calm > 40) {
+      this.calm = 0
+      this.dpr = Math.min(this.cap, this.dpr * 1.12)
       this.apply()
     }
   }
@@ -364,13 +447,14 @@ export class World {
   }
 
   get stats() {
-    const i = this.renderer.info.render
-    return { calls: i.calls, tris: i.triangles, dpr: this.dpr, s: this.s, bloom: !!this.composer }
+    const i = this.renderer.info
+    return { calls: i.render.calls, tris: i.render.triangles, programs: i.programs?.length, dpr: this.dpr, s: this.s, bloom: !!this.composer, skip: this.skip, chapters: this.chapters.length }
   }
 
   dispose() {
     this.dead = true
     this.composer?.dispose()
+    this.env.dispose()
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh
       m.geometry?.dispose()

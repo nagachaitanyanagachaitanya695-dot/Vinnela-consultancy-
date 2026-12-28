@@ -1,4 +1,5 @@
 import type Lenis from 'lenis'
+import { ORDER, VIEWS } from '@/three/views'
 import type { World } from '@/three/world'
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -34,7 +35,7 @@ class Director {
   private raf = 0
   private last = 0
   private lastY = 0
-  private tint = ''
+  private tint = 0
   private fns = new Set<(d: Director, dt: number) => void>()
   private off: (() => void)[] = []
 
@@ -105,13 +106,17 @@ class Director {
     const w = this.world
     if (w) {
       w.goal = this.s
+      w.rush = this.speed
       w.tick(dt)
-      const t = `#${w.tint.a.getHexString()},#${w.tint.b.getHexString()}`
-      if (t !== this.tint) {
-        this.tint = t
-        const [a, b] = t.split(',')
-        document.documentElement.style.setProperty('--a', a)
-        document.documentElement.style.setProperty('--b', b)
+      // The page takes the chapter's colours once per chapter. Doing it on every
+      // frame would make the phone restyle the whole page while scrolling.
+      const n = Math.max(1, Math.min(ORDER.length - 1, Math.round(w.opened ? w.s : 1)))
+      if (n !== this.tint) {
+        this.tint = n
+        const v = VIEWS[ORDER[n]]
+        const st = document.documentElement.style
+        st.setProperty('--a', v.a === '#ffffff' ? '#ffc24d' : v.a)
+        st.setProperty('--b', v.b)
       }
     }
     if (!this.still) this.raf = requestAnimationFrame(this.loop)

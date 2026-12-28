@@ -5,13 +5,14 @@ import { director } from '@/lib/director'
 
 /** Pictures of the same places, for browsers without WebGL. */
 const FLAT: [number, string][] = [[1, 'hero'], [2, 'states'], [3, 'subjects'], [4, 'teachers'], [5, 'schools'], [6, 'process'], [7, 'register'], [8, 'about'], [9, 'contact'], [10, 'end']]
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Hands the browser a frame, then carries on. */
+const pause = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
 
-/** The 3D world, fixed behind the page, and the opening scene. */
+/** The 3D world, fixed behind the page. It opens with a galaxy of chalk that writes the name. */
 export function Stage() {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const count = useRef<HTMLSpanElement>(null)
   const [mode, setMode] = useState<'load' | 'live' | 'flat'>('load')
+  const [life, setLife] = useState(0)
 
   useEffect(() => {
     const el = canvas.current!
@@ -22,15 +23,21 @@ export function Stage() {
       addEventListener(k, f, { passive: true })
       off.push(() => removeEventListener(k, f))
     }
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = root.classList.contains('calm')
     const mouse = matchMedia('(pointer: fine)').matches
     const cores = navigator.hardwareConcurrency || 8
     const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8
     const lite = innerWidth < 760 || !mouse || cores <= 4 || memory <= 4
+    let shown = false
     const show = () => {
+      if (shown || dead) return
+      shown = true
       root.classList.add('ready')
       setTimeout(() => root.classList.add('settled'), 2600)
     }
+    // Whatever happens to the 3D, the page itself is never kept waiting.
+    const late = setTimeout(show, 9000)
+    off.push(() => clearTimeout(late))
 
     director.start(el, still)
     if (mouse && !still)
@@ -39,76 +46,92 @@ export function Stage() {
       })
 
     const boot = async () => {
-      const css = getComputedStyle(root)
-      const first = (v: string) => css.getPropertyValue(v).split(',')[0].trim()
-      const fonts = { latin: first('--font-latin'), script: first('--font-telugu'), hand: first('--font-hand') }
-      const ready = Promise.allSettled([
-        document.fonts.load(`800 40px ${fonts.latin}`),
-        document.fonts.load(`700 40px ${fonts.script}`, 'నమస్కారం'),
-        document.fonts.load(`400 40px ${fonts.hand}`),
-      ])
-      const [{ World }] = await Promise.all([import('@/three/world'), Promise.race([ready, wait(2500)])])
+      const { World } = await import('@/three/world')
       if (dead) return
       const pins = OPENINGS.map((o) => ({ city: o.city, region: REGIONS.findIndex((r) => r.id === o.region), subject: subjectOf(o) }))
-      const w = new World(el, { fonts, pins, lite, still })
-      off.push(() => w.dispose())
+      const w = new World(el, { pins, lite, still })
+      if (process.env.NODE_ENV !== 'production') Object.assign(window, { world: w, director })
       let cw = 0
       let ch = 0
       const size = () => {
         if (el.clientWidth === cw && el.clientHeight === ch) return
         cw = el.clientWidth
         ch = el.clientHeight
-        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1.5 : 1.75))
+        w.resize(cw, ch, Math.min(devicePixelRatio || 1, lite ? 1.3 : 1.75))
         director.wake()
       }
       size()
       on('resize', size)
       el.addEventListener('webglcontextlost', (e) => {
         e.preventDefault()
+        if (dead) return
         director.world = null
         show()
         setMode('flat')
+        // The phone took the graphics memory back. Ask for it again, twice at most.
+        if (life < 2) setTimeout(() => !dead && setLife(life + 1), 1200)
       })
-      // Someone who arrives further down, or presses a key, should not sit through the opening.
-      let hurry = still || scrollY > innerHeight * 0.4 || location.hash.length > 1
-      const rush = () => (hurry = true)
+      // Someone who arrives further down, or is already scrolling, should not sit through the opening.
+      const deep = still || life > 0 || scrollY > innerHeight * 0.4 || location.hash.length > 1
+      if (deep) w.open(true)
+      const rush = () => w.open()
       on('wheel', rush)
       on('touchmove', rush)
       on('keydown', rush)
-      if (!still) director.world = w
-      await w.prepare((v) => {
-        w.load(v)
-        if (count.current) count.current.textContent = String(Math.round(v * 100))
-      })
-      if (dead) return
+      on('click', rush)
       director.world = w
-      while (!w.written && !hurry && !dead) await wait(60)
-      if (!hurry) await wait(420)
-      if (dead) return
-      w.open(still || scrollY > innerHeight * 0.4)
-      show()
       setMode('live')
-      director.wake()
-      if (process.env.NODE_ENV !== 'production') Object.assign(window, { world: w, director })
-      if (still) return
+      off.push(director.follow(() => w.opened && show()))
+      off.push(() => w.dispose())
 
-      if (mouse) on('pointermove', (e) => w.point((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2))
-      else {
-        // Tilt the phone and the world tilts with it.
-        let base: [number, number] | null = null
-        on('deviceorientation', (e) => {
-          if (e.gamma === null || e.beta === null) return
-          base ??= [e.gamma, e.beta]
-          base[0] += (e.gamma - base[0]) * 0.01
-          base[1] += (e.beta - base[1]) * 0.01
-          const c = (v: number) => Math.max(-1, Math.min(1, v))
-          w.point(c((e.gamma - base[0]) / 22), c((base[1] - e.beta) / 26))
+      const css = getComputedStyle(root)
+      const first = (v: string) => css.getPropertyValue(v).split(',')[0].trim()
+      const fonts = { latin: first('--font-latin'), script: first('--font-telugu'), hand: first('--font-hand') }
+      const face = Promise.allSettled([
+        document.fonts.load(`800 40px ${fonts.latin}`, 'VINEELA'),
+        document.fonts.load(`700 40px ${fonts.script}`, 'నమస్కారం'),
+        document.fonts.load(`400 40px ${fonts.hand}`),
+      ])
+      await Promise.race([face, new Promise((r) => setTimeout(r, 1500))])
+      if (dead) return
+      w.prepare(fonts, still ? () => new Promise((r) => setTimeout(r)) : pause)
+        .then(() => director.wake())
+        .catch((e) => !dead && console.error(e))
+
+      if (!still) {
+        if (mouse) {
+          let from: number | null = null
+          on('pointermove', (e) => {
+            w.point((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
+            if (from !== null) {
+              w.drag(((e.clientX - from) / innerWidth) * 2.4)
+              from = e.clientX
+            }
+          })
+          on('pointerdown', (e) => (from = (e.target as Element).closest?.('a,button,input,select,label,form') ? null : e.clientX))
+          on('pointerup', () => (from = null))
+        } else {
+          let x = 0
+          const at = (t: Touch) => w.point((t.clientX / innerWidth) * 2 - 1, 1 - (t.clientY / innerHeight) * 2)
+          on('touchstart', (e) => {
+            x = e.touches[0].clientX
+            at(e.touches[0])
+          })
+          on('touchmove', (e) => {
+            const t = e.touches[0]
+            at(t)
+            w.drag(((t.clientX - x) / innerWidth) * 2.6)
+            x = t.clientX
+          })
+          on('touchend', () => w.lift())
+          on('touchcancel', () => w.lift())
+        }
+        on('click', (e) => {
+          if ((e.target as Element).closest?.('a,button,input,select,label,form,dialog')) return
+          w.tap(e.clientX, e.clientY)
+          root.classList.add('touched')
         })
       }
-      on('click', (e) => {
-        if ((e.target as Element).closest?.('a,button,input,select,label,form,dialog')) return
-        w.tap(e.clientX, e.clientY)
-      })
     }
     boot().catch((e) => {
       if (process.env.NODE_ENV !== 'production') console.error(e)
@@ -123,7 +146,7 @@ export function Stage() {
       off.forEach((f) => f())
       director.stop()
     }
-  }, [])
+  }, [life])
 
   useEffect(() => {
     if (mode !== 'flat') return
@@ -145,10 +168,8 @@ export function Stage() {
           ))}
         </div>
       )}
-      <canvas ref={canvas} />
-      <p className="loading">
-        Opening the book <span ref={count}>0</span>%
-      </p>
+      <canvas ref={canvas} key={life} />
+      <span className="spark" />
     </div>
   )
 }

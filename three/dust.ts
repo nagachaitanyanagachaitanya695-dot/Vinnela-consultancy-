@@ -12,7 +12,7 @@ const vert = /* glsl */ `
 attribute vec3 p1, p2, p3, p4, p5, p6, p7, p8, p9;
 attribute vec4 rnd;
 attribute float reg;
-uniform float uD, uT, uPx, uReg, uPulse, uRoom, uFar;
+uniform float uD, uT, uPx, uReg, uPulse, uRoom, uFar, uSweep, uKeep;
 uniform vec3 uA, uB, uBook, uZ1, uPtr;
 uniform vec4 uWave;
 varying vec3 vC;
@@ -38,10 +38,25 @@ void main() {
   float a8 = uT * .1;
   vec3 g = vec3(p8.x * cos(a8) + p8.z * sin(a8), p8.y, -p8.x * sin(a8) + p8.z * cos(a8) + uZ1.z);
 
-  vec3 p = position * w(d, 0.) + p1 * w(d, 1.) + book * w(d, 2.) + p3 * w(d, 3.) + ring * w(d, 4.) + p5 * w(d, 5.) + p6 * w(d, 6.) + disc * w(d, 7.) + g * w(d, 8.) + p9 * w(d, 9.);
+  // A spiral galaxy of chalk, seen from above and to the side.
+  float gr = position.y;
+  float ga = position.x + log(gr + .7) * 2.3 - uT * (1.5 / (gr * .45 + .8));
+  vec3 gal = vec3(cos(ga) * gr, position.z, sin(ga) * gr);
+  gal = vec3(gal.x * .96 - gal.y * .28, gal.x * .28 + gal.y * .96, gal.z);
+  gal = vec3(gal.x, gal.y * .5 - gal.z * .866, gal.y * .866 + gal.z * .5) + vec3(0., 1.4, 0.);
+
+  vec3 p = gal * w(d, 0.) + p1 * w(d, 1.) + book * w(d, 2.) + p3 * w(d, 3.) + ring * w(d, 4.) + p5 * w(d, 5.) + p6 * w(d, 6.) + disc * w(d, 7.) + g * w(d, 8.) + p9 * w(d, 9.);
   float m = sin(e * PI);
   vec3 wild = vec3(sin(rnd.y * 41. + uT * .5 + p.y * .4), cos(rnd.z * 37. + uT * .45 + p.x * .4), sin(rnd.w * 31. + uT * .55));
-  p += m * wild * 2.6;
+  p += m * wild * (i < .5 ? .9 : 2.6);
+  if (uD < 2.) {
+    // Into a knot and out again as the name; then a whirl that opens on the book.
+    vec2 c = p.xy - vec2(0., 1.4);
+    float sw = i < .5 ? m * 2.6 : m * 5.2 / (length(c) * .35 + 1.);
+    c = mat2(cos(sw), sin(sw), -sin(sw), cos(sw)) * c * (i < .5 ? 1. - m * .62 : 1. + m * .5);
+    p.xy = c + vec2(0., 1.4);
+    if (i > .5) p.z += m * (rnd.y * 9. - 2.);
+  }
   p += .045 * vec3(sin(uT * .8 + rnd.y * 20.), cos(uT * .7 + rnd.z * 20.), sin(uT * .9 + rnd.w * 20.));
 
   float onMap = w(d, 3.);
@@ -62,6 +77,15 @@ void main() {
   vC = mix(vC, vec3(1.), step(.93, rnd.z) * .8);
   vC = mix(vC, vec3(1., .74, .26) * 1.5, lit);
   vC += ring3 * .7;
+  if (uD < 2.) {
+    // The heart of the galaxy is white hot, its arms cool to blue; the name warms to gold.
+    float g0 = w(d, 0.);
+    vC = mix(vC, mix(vec3(1.5, 1.25, .85), mix(uA, uB, smoothstep(1.2, 5.5, gr)), smoothstep(.2, 2., gr)), g0);
+    float w1 = w(d, 1.);
+    vC = mix(vC, mix(uA, vec3(1.), smoothstep(-1., 3.4, p.y + rnd.y)), w1 * .85);
+    vC *= 1. + (g0 + w1) * .7;
+    vC += w1 * exp(-pow((p.x + p.y * .5 - uSweep) * .8, 2.)) * vec3(1.6, 1.5, 1.3);
+  }
   float tw = .62 + .38 * sin(uT * (1. + rnd.w * 2.) + rnd.x * 40.);
   float fadeBook = mix(1., smoothstep(0., .06, u) * smoothstep(1., .7, u), w(d, 2.));
   vA = tw * fadeBook * (1. + lit * .8) * smoothstep(uFar + 36., uFar + 8., -mv.z) * smoothstep(uFar * .1, uFar * .42, -mv.z);
@@ -69,7 +93,8 @@ void main() {
   float indoors = w(d, 5.) * smoothstep(-1., -4., p.z - uRoom);
   vA *= 1. - indoors * .62;
   float size = (1. + rnd.w * rnd.w * 3.4) * (1. - indoors * .45) * (1. + uPulse * .5);
-  gl_PointSize = clamp(uPx * size / -mv.z, 1., 40.);
+  if (uD < 1.02) size = min(size, 2.6) * 1.35;
+  gl_PointSize = clamp(uPx * size / -mv.z, 1., 34.) * step(rnd.x, uKeep);
   gl_Position = projectionMatrix * mv;
 }`
 
@@ -95,6 +120,8 @@ export class Dust {
     uPulse: { value: 0 },
     uRoom: { value: Z.room },
     uFar: { value: 14 },
+    uSweep: { value: -20 },
+    uKeep: { value: 1 },
     uA: { value: new THREE.Color('#fff') },
     uB: { value: new THREE.Color('#ffc24d') },
     uBook: { value: new THREE.Vector3(...BOOK) },
@@ -103,27 +130,56 @@ export class Dust {
     uWave: { value: new THREE.Vector4(0, 0, 0, 9) },
   }
 
-  constructor(n: number, font: string) {
+  private put: (name: string, f: (i: number) => ArrayLike<number>) => void
+
+  /** Starts as the galaxy only, so the first picture needs no waiting. */
+  constructor(private n: number) {
     const g = new THREE.BufferGeometry()
     const R = Math.random
-    const put = (name: string, f: (i: number) => ArrayLike<number>) => {
+    this.put = (name, f) => {
       const a = new Float32Array(n * 3)
       for (let i = 0; i < n; i++) a.set(f(i), i * 3)
       g.setAttribute(name, new THREE.BufferAttribute(a, 3))
     }
-    put('position', () => {
-      const a = R() * PI2
-      const r = 3 + R() ** 0.6 * 15
-      return [Math.cos(a) * r, 1.4 + (R() - 0.5) * 3, Math.sin(a) * r - 4]
+    this.put('position', () => {
+      const r = 0.15 + R() ** 0.72 * 6.6
+      return [((R() * 4) | 0) * (PI2 / 4) + (R() + R() - 1) * (0.62 - r * 0.03) + (R() < 0.12 ? R() * PI2 : 0), r, (R() + R() + R() - 1.5) * (0.75 * Math.exp(-r * 0.7) + 0.09)]
     })
-    const word = lettering('VINEELA', font, 13.4)
-    const pick = () => word[(R() * word.length) | 0]
-    put('p1', () => {
-      if (R() < 0.05) return [(R() - 0.5) * 20, 1.4 + (R() - 0.5) * 8, (R() - 0.5) * 6]
-      const [x, y] = pick()
-      return [x, y + 1.4, (R() - 0.5) * 0.7]
+    for (let i = 1; i < 10; i++) g.setAttribute(`p${i}`, new THREE.BufferAttribute(new Float32Array(n * 3), 3))
+    g.setAttribute('rnd', new THREE.BufferAttribute(new Float32Array(n * 4).map(() => R()), 4))
+    g.setAttribute('reg', new THREE.BufferAttribute(new Float32Array(n).fill(-5), 1))
+    const m = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.u, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })
+    this.points = new THREE.Points(g, m)
+    this.points.frustumCulled = false
+    this.points.renderOrder = 4
+  }
+
+  /** The name, once its typeface has arrived. */
+  write(font: string) {
+    const R = Math.random
+    const big = lettering('VINEELA', font, 13.2)
+    const small = lettering('CONSULTANCY', font, 13.2)
+    const top = (l: P2[]) => l.reduce((a, p) => Math.max(a, p[1]), 0)
+    const hb = top(big)
+    const hs = top(small)
+    const total = big.length + small.length
+    this.put('p1', () => {
+      if (R() < 0.03) return [(R() - 0.5) * 20, 1.4 + (R() - 0.5) * 9, (R() - 0.5) * 6]
+      const first = R() * total < big.length
+      const l = first ? big : small
+      const [x, y] = l[(R() * l.length) | 0]
+      return [x, y + 1.4 + (first ? hs + 0.3 : -hb - 0.3), (R() - 0.5) * 0.6]
     })
+  }
+
+  /** All the other shapes, a few at a time. */
+  async fill(font: string, rest: () => Promise<void>) {
+    const n = this.n
+    const R = Math.random
+    const g = this.points.geometry
+    const put = this.put
     put('p2', () => [R(), ((R() * 4) | 0) * (PI2 / 4) + (R() - 0.5) * (R() < 0.7 ? 0.55 : 3), R() - 0.5])
+    await rest()
     // Land, mostly its borders, then a little sea mist.
     const reg = new Float32Array(n).fill(-5)
     const polys = MAP_KEYS.map((k) => STATES[k] as P2[])
@@ -156,6 +212,8 @@ export class Dust {
       if (Math.hypot(at[0] - 3.5, at[1] + 1.13) < 0.17) reg[i] = 5
       return [x, y, z + Z.map]
     })
+    g.setAttribute('reg', new THREE.BufferAttribute(reg, 1))
+    await rest()
     put('p4', () => {
       const outer = R()
       return [R() * PI2, outer < 0.6 ? 5.4 + R() ** 2 * 7 : 1 + R() * 14, outer < 0.6 ? -1.55 + (R() - 0.5) * 0.12 : (R() - 0.5) * 9]
@@ -164,6 +222,7 @@ export class Dust {
       const z = 6 - R() * 27
       return R() < 0.62 ? [(R() - 0.5) * 2.8 * (1 + Math.max(0, z) * 0.18), R() * 5, Z.room + z] : [(R() - 0.5) * 13, R() * 6, Z.room + z]
     })
+    await rest()
     const path = new THREE.CatmullRomCurve3(STOPS.map((s) => new THREE.Vector3(...s)))
     const v = new THREE.Vector3()
     put('p6', () => {
@@ -177,7 +236,9 @@ export class Dust {
       const r = 0.7 + R() ** 0.75 * 9
       return [((R() * 3) | 0) * (PI2 / 3) + r * 0.62 + (R() - 0.5) * 0.7, r, (R() - 0.5) * 0.6 * Math.exp(-r * 0.2) + (R() < 0.12 ? (R() - 0.5) * 7 : 0)]
     })
-    put('p8', (i) => {
+    await rest()
+    put('p8', (q) => {
+      const i = (q * 7919) % n
       if (R() < 0.12) {
         const a = R() * PI2
         const r = 4.4 + R() * 1.4
@@ -189,18 +250,14 @@ export class Dust {
       const k = 3.3 + (R() < 0.15 ? R() * 0.5 : 0)
       return [Math.cos(a) * r * k, y * k, Math.sin(a) * r * k]
     })
+    await rest()
+    const word = lettering('VINEELA', font, 13.4)
+    const pick = () => word[(R() * word.length) | 0]
     put('p9', () => {
       if (R() < 0.12) return [(R() - 0.5) * 24, (R() - 0.5) * 10, Z.end + (R() - 0.5) * 8]
       const [x, y] = pick()
       return [x, y, Z.end + (R() - 0.5) * 0.5]
     })
-    const rnd = new Float32Array(n * 4).map(() => R())
-    g.setAttribute('rnd', new THREE.BufferAttribute(rnd, 4))
-    g.setAttribute('reg', new THREE.BufferAttribute(reg, 1))
-    const m = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: this.u, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })
-    this.points = new THREE.Points(g, m)
-    this.points.frustumCulled = false
-    this.points.renderOrder = 4
   }
 }
 

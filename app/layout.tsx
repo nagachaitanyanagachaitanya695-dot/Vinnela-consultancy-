@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={fontVars} suppressHydrationWarning>
       <head>
         {/* Motion only hides things when scripts can bring them back. */}
-        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
+        <script dangerouslySetInnerHTML={{ __html: "(function(c){c.add('js');var on;try{on=localStorage.getItem('motion')==='on'}catch(e){}if(!on&&matchMedia('(prefers-reduced-motion: reduce)').matches)c.add('calm')})(document.documentElement.classList)" }} />
       </head>
       <body>
         {children}

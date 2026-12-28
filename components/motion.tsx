@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, type HTMLAttributes, type PointerEvent as Move } from 'react'
+import { useEffect, useRef, useState, type HTMLAttributes, type PointerEvent as Move } from 'react'
 import { director } from '@/lib/director'
 
 /** Marks each `data-in` element the first time it comes into view. CSS does the rest. */
@@ -67,7 +67,7 @@ export function Pointer() {
     let ty = y
     let s = 1
     let ts = 1
-    if (matchMedia('(pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (matchMedia('(pointer: fine)').matches && !document.documentElement.classList.contains('calm')) {
       let btn: HTMLElement | null = null
       const move = (e: PointerEvent) => {
         if (tx === -99) [x, y] = [e.clientX, e.clientY]
@@ -116,5 +116,28 @@ export function Pointer() {
       <div className="line" ref={line} aria-hidden />
       <div className="cursor" ref={ring} aria-hidden />
     </>
+  )
+}
+
+/** For people whose device asks for less motion: a way to have it anyway. */
+export function MotionSwitch() {
+  const [state, set] = useState<'' | 'on' | 'off'>('')
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) set(document.documentElement.classList.contains('calm') ? 'off' : 'on')
+  }, [])
+  if (!state) return null
+  return (
+    <button
+      type="button"
+      className="btn quiet small motion-switch"
+      onClick={() => {
+        try {
+          localStorage.setItem('motion', state === 'on' ? 'off' : 'on')
+        } catch {}
+        location.reload()
+      }}
+    >
+      {state === 'on' ? 'Turn motion off' : 'Turn motion on'}
+    </button>
   )
 }

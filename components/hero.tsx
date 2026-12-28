@@ -10,7 +10,7 @@ export function Hero() {
 
   // Letters lift towards the mouse, like chalk dust being stirred.
   useEffect(() => {
-    if (!matchMedia('(pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!matchMedia('(pointer: fine)').matches || document.documentElement.classList.contains('calm')) return
     const box = title.current!
     const letters = [...box.querySelectorAll<HTMLElement>('.ri')]
     const lift = letters.map(() => 0)
@@ -59,6 +59,7 @@ export function Hero() {
           <Rise as="h1" by="letter" text="Find your next teaching opportunity." now />
           <p className="hero-lead">Connecting passionate teachers with meaningful opportunities across South India. Your next chapter in education starts with the right connection.</p>
         </div>
+        <p className="hint">Tap the book, or drag to spin it</p>
         <form className="ask glass" onSubmit={search}>
           <div className="ask-field">
             <label htmlFor="ask-subject">I teach</label>

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { STATES, type P2 } from './data/south-india'
 import { MAP, MAP_KEYS, mapPoint } from './dust'
-import { Thing, at, type Matter } from './matter'
+import { Thing, at, gloss, light, neon, type Matter } from './matter'
 import * as O from './objects'
 import { BOOK, STOPS, Z, type V3 } from './views'
 
@@ -20,6 +20,8 @@ export interface Frame {
   door: number
   /** Jumps to 1 on a tap and fades. */
   pulse: number
+  /** Turn given by dragging a finger or the mouse sideways, this frame. */
+  drag: number
 }
 export interface Chapter {
   group: THREE.Group
@@ -37,6 +39,8 @@ export interface Pin {
 }
 export interface Kit {
   pins: Pin[]
+  /** Lets the browser draw a frame when the current slice of work has taken long enough. */
+  rest: () => Promise<void>
   m: Matter
   q: number
   latin: string
@@ -55,6 +59,23 @@ const back = (v: number) => {
   return 1 + 2.4 * x * x * x + 1.4 * x * x
 }
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt))
+
+/** The one lamp of the scene. The brightest claim in a frame wins. */
+const lampC = new THREE.Color()
+export const lamp = {
+  best: 0,
+  clear() {
+    lamp.best = 0
+    light.uLampC.value.setRGB(0, 0, 0)
+  },
+  at(o: THREE.Object3D, x: number, y: number, z: number, color: string, k: number) {
+    if (k <= lamp.best) return
+    lamp.best = k
+    o.updateWorldMatrix(true, false)
+    light.uLampP.value.set(x, y, z).applyMatrix4(o.matrixWorld)
+    light.uLampC.value.copy(lampC.set(color)).multiplyScalar(k)
+  },
+}
 
 /** A line of light with a pulse travelling along it. */
 export function beam(color: string, base = 0.25, speed = 0.35) {
@@ -79,10 +100,10 @@ export const setGain = (v: number) => (gain = v)
 /** Soft cone or column of light. */
 function shaft(color: string, opacity: number, topFade = true) {
   return new THREE.ShaderMaterial({
-    uniforms: { uC: { value: new THREE.Color(color).multiplyScalar(gain) }, uO: { value: opacity } },
+    uniforms: { uC: { value: new THREE.Color(color).multiplyScalar(gain) }, uO: { value: opacity }, uTop: { value: topFade ? 1 : 0 } },
     vertexShader: 'varying vec2 vU; varying vec3 vN, vV; void main(){ vU = uv; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: `varying vec2 vU; varying vec3 vN, vV; uniform vec3 uC; uniform float uO;
-      void main(){ float e = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float v = ${topFade ? 'pow(1. - vU.y, 1.5)' : 'smoothstep(0., .25, vU.y) * smoothstep(1., .5, vU.y)'};
+    fragmentShader: `varying vec2 vU; varying vec3 vN, vV; uniform vec3 uC; uniform float uO, uTop;
+      void main(){ float e = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float v = mix(smoothstep(0., .25, vU.y) * smoothstep(1., .5, vU.y), pow(1. - vU.y, 1.5), uTop);
         gl_FragColor = vec4(uC * e * v * uO, 1.);
         #include <colorspace_fragment>
       }`,
@@ -159,21 +180,23 @@ const hump = (v: number) => {
   return 0.32 * (1 - Math.exp(-x / 0.13)) * (1 - 0.42 * Math.pow(x / PW, 1.6))
 }
 
-export function hero(k: Kit): Chapter {
+export async function hero(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   const root = new THREE.Group()
   root.position.set(...BOOK)
   root.rotation.set(0.34, -0.2, 0.03)
   group.add(root)
   const art = [pageArt(k, true), pageArt(k, false)]
-  const sheet = (map: THREE.Texture, side: THREE.Side = THREE.FrontSide) => new THREE.MeshStandardMaterial({ map, color: '#b7ab93', roughness: 0.8, metalness: 0, envMapIntensity: 0.22, side })
+  await k.rest()
+  const sheet = (map: THREE.Texture) => gloss({ map, color: '#b7ab93', rough: 0.85, env: 0.22, two: true, lit: 0.75 })
   const paper = art.map((map) => sheet(map))
   const flipped = art[0].clone()
   flipped.wrapS = THREE.RepeatWrapping
   flipped.repeat.x = -1
   flipped.offset.x = 1
-  const under = sheet(flipped, THREE.BackSide)
-  const edge = new THREE.MeshStandardMaterial({ color: '#8f8161', roughness: 0.85, envMapIntensity: 0.25, side: THREE.DoubleSide })
+  const under = sheet(flipped)
+  for (const m of [...paper, under]) m.side = THREE.FrontSide
+  const edge = gloss({ color: '#8f8161', rough: 0.9, env: 0.25, two: true })
   const half = (side: 1 | -1) => {
     const g = new THREE.Group()
     const t = new Thing(k.q)
@@ -200,14 +223,20 @@ export function hero(k: Kit): Chapter {
     return g
   }
   half(1)
+  await k.rest()
   const left = half(-1)
+  await k.rest()
 
   // Pages that keep turning by themselves.
   const N = 22
   const leaves = Array.from({ length: k.q < 1 ? 3 : 5 }, () => {
     const g = new THREE.PlaneGeometry(PW, PD, N, 1)
     const m = new THREE.Mesh(g, paper[1])
-    const b = new THREE.Mesh(g, under)
+    // The back of the leaf shares its points, wound the other way.
+    const g2 = new THREE.BufferGeometry()
+    g2.attributes = g.attributes
+    g2.setIndex([...(g.index!.array as Uint16Array)].reverse())
+    const b = new THREE.Mesh(g2, under)
     m.frustumCulled = b.frustumCulled = false
     m.add(b)
     root.add(m)
@@ -245,9 +274,6 @@ export function hero(k: Kit): Chapter {
   far2.position.set(-7, -1, -8)
   root.add(seam)
   group.add(far, far2)
-  const lamp = new THREE.PointLight('#ffc15a', 0, 11, 1.4)
-  lamp.position.set(0, 1.5, 0.2)
-  root.add(lamp)
 
   // The things that rise out of the book.
   const cast: [O.Maker, number, number, number, number][] = [
@@ -260,11 +286,13 @@ export function hero(k: Kit): Chapter {
     [O.pencil, 2.6, 5.2, 2.9, 0.68],
     [O.glyph('hi', 'sky'), 3.3, 5.75, 3.6, 0.55],
   ]
-  const actors = cast.map(([mk, r, a, y, z], i) => {
+  const actors: { g: THREE.Group; r: number; a: number; y: number; z: number; i: number }[] = []
+  for (const [i, [mk, r, a, y, z]] of cast.entries()) {
     const g = O.make(k.m, mk, k.q)
     group.add(g)
-    return { g, r, a, y, z, i }
-  })
+    actors.push({ g, r, a, y, z, i })
+    await k.rest()
+  }
   const cap = O.make(k.m, O.cap, k.q)
   group.add(cap)
   const c = new THREE.Vector3(...BOOK)
@@ -276,7 +304,7 @@ export function hero(k: Kit): Chapter {
   return {
     group,
     from: -1,
-    to: 2.05,
+    to: 1.85,
     hot: [hit],
     tick(f) {
       const o = smooth(f.open * 1.5)
@@ -290,13 +318,13 @@ export function hero(k: Kit): Chapter {
       ;(column.material as THREE.ShaderMaterial).uniforms.uO.value = 0.15 * glow
       ;(core.material as THREE.ShaderMaterial).uniforms.uO.value = 0.22 * glow
       ;(seam.material as THREE.SpriteMaterial).opacity = 0.34 * glow
-      lamp.intensity = 7 * glow
+      lamp.at(root, 0, 1.4, 0.2, '#ffc15a', 2.6 * glow)
       leaves.forEach((m, i) => {
         const p = (f.t * 0.16 + i / leaves.length) % 1
         m.visible = o > 0.96
         if (m.visible) turnLeaf(m, smooth(p * 1.5) * Math.PI * 0.985 + 0.01)
       })
-      spin += f.dt * (0.16 + f.pulse * 2.6)
+      spin += f.dt * (0.2 + f.pulse * 3.2) + f.drag
       for (const { g, r, a, y, z, i } of actors) {
         const e = back((rise - 0.25 - i * 0.05) * 1.9)
         const w = a + spin
@@ -332,7 +360,7 @@ const place = (o: Pin): P2 => {
   return c ? onMap(c) : MIDDLE[o.region]
 }
 
-export function map(k: Kit): Chapter {
+export async function map(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   group.position.z = Z.map
   const H = 0.3
@@ -342,11 +370,11 @@ export function map(k: Kit): Chapter {
     const g = new THREE.ExtrudeGeometry(sh, { depth: H, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.02, bevelSegments: 1 })
     g.rotateX(-Math.PI / 2)
     const col = new THREE.Color(REGION_COLORS[i])
-    const cap = new THREE.MeshStandardMaterial({ color: '#0d1a3f', metalness: 0.55, roughness: 0.3, emissive: col, emissiveIntensity: 0.1, envMapIntensity: 0.9 })
-    const rim = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.9) })
+    const cap = gloss({ color: '#0d1a3f', metal: 0.5, rough: 0.34, env: 0.8 })
+    const rim = neon(col, 0.9)
     const m = new THREE.Mesh(g, [cap, rim])
     m.userData.id = i
-    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...mapPoint(p, H + 0.035)))), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.9 }))
+    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...mapPoint(p, H + 0.035)))), neon(col, 1))
     m.add(line)
     group.add(m)
     return { m, cap, rim, col, up: 0 }
@@ -356,22 +384,25 @@ export function map(k: Kit): Chapter {
   group.add(under)
 
   const spots = k.pins.map((o) => ({ p: place(o), r: o.region, mk: O.SUBJECT_OBJECTS[o.subject], s: 0.4 }))
-  const pins = spots.map(({ p, r, mk, s }) => {
+  await k.rest()
+  const pins: { g: THREE.Group; thing: THREE.Group; ring: THREE.Mesh; wave: THREE.Mesh; r: number; s: number }[] = []
+  for (const { p, r, mk, s } of spots) {
     const g = new THREE.Group()
     g.position.set(...mapPoint(p, H))
     const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.05, 3, 20, 1, true), shaft('#ffd27a', 1.5))
     ray.position.y = 1.5
     const thing = O.make(k.m, mk, k.q)
     thing.scale.setScalar(s)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.014, 8, 48), k.m.of.glowGold)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.014, 6, 40), k.m.of('glowGold'))
     ring.rotation.x = Math.PI / 2
-    const wave = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 56), new THREE.MeshBasicMaterial({ color: '#ffc24d', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }))
+    const wave = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 56), neon('#ffc24d', 1, { add: true }))
     wave.rotation.x = -Math.PI / 2
     wave.position.y = 0.03
     g.add(ray, thing, ring, wave)
     group.add(g)
-    return { g, thing, ring, wave, r, s }
-  })
+    pins.push({ g, thing, ring, wave, r, s })
+    await k.rest()
+  }
   // Lines of light from Vineela's home in Guntur to each opening.
   const home = mapPoint(onMap(CITIES.guntur), H + 0.06)
   const arcs = spots.map(({ p: c }) => {
@@ -382,13 +413,13 @@ export function map(k: Kit): Chapter {
     group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 40, 0.022, 6), mat))
     return mat
   })
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), k.m.of.glowGold)
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), k.m.of('glowGold'))
   star.position.set(home[0], home[1] + 0.3, home[2])
   group.add(star)
   return {
     group,
     from: 1,
-    to: 3.02,
+    to: 2.85,
     hot: plates.map((p) => p.m),
     tick(f) {
       const near = smooth(1 - Math.abs(f.s - 2) * 0.9)
@@ -396,8 +427,8 @@ export function map(k: Kit): Chapter {
         const on = i === f.region ? 1 : 0
         p.up = damp(p.up, on, 6, f.dt)
         p.m.position.y = -0.0 + p.up * 0.42 + Math.sin(f.t * 0.8 + i * 1.3) * 0.02 - (1 - near) * (1.4 + i * 0.6)
-        p.cap.emissiveIntensity = 0.1 + p.up * 0.5
-        p.rim.color.copy(p.col).multiplyScalar(0.8 + p.up * 1.4)
+        p.cap.uniforms.uGlow.value.copy(p.col).multiplyScalar(0.13 + p.up * 0.5)
+        p.rim.uniforms.uC.value.copy(p.col).multiplyScalar(0.8 + p.up * 1.4)
       })
       for (const [i, p] of pins.entries()) {
         const up = plates[p.r].up
@@ -408,7 +439,7 @@ export function map(k: Kit): Chapter {
         p.g.scale.setScalar(Math.max(0.0001, e * (1 + up * 0.35)))
         const w = (f.t * 0.5 + i * 0.33) % 1
         p.wave.scale.setScalar(0.3 + w * 1.1)
-        ;(p.wave.material as THREE.MeshBasicMaterial).opacity = (1 - w) * 0.8
+        ;(p.wave.material as THREE.ShaderMaterial).uniforms.uO.value = (1 - w) * 0.8
       }
       star.rotation.y = f.t
       arcs.forEach((a, i) => {
@@ -422,30 +453,32 @@ export function map(k: Kit): Chapter {
 /* -------------------------------------------------------------- subjects */
 
 export const RING = 8
-export function subjects(k: Kit): Chapter {
+export async function subjects(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   group.position.z = Z.ring
   const n = O.SUBJECT_OBJECTS.length
   const tint = ['#4f86ff', '#ffb63a', '#ff5c9d', '#4df0c0'].map((c) => new THREE.Color(c))
   const col = (i: number, v: number) => tint[i % 4].clone().multiplyScalar(v)
   const flat = (R: number, r: number) => new THREE.TorusGeometry(R, r, 8, k.q < 1 ? 40 : 72).rotateX(Math.PI / 2)
-  const glowMat = new THREE.MeshBasicMaterial({ color: '#fff' })
+  const glowMat = neon('#ffffff')
   const inner = new THREE.InstancedMesh(flat(0.95, 0.016), glowMat, n)
   const outer = new THREE.InstancedMesh(flat(1.3, 0.01), glowMat, n)
-  const metal = new THREE.InstancedMesh(flat(1.12, 0.045), k.m.of.chrome, n)
-  const disc = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.9, 0.94, 0.05, 48), k.m.of.ink, n)
+  const metal = new THREE.InstancedMesh(flat(1.12, 0.045), k.m.of('chrome'), n)
+  const disc = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.9, 0.94, 0.05, 36), k.m.of('ink'), n)
   for (const m of [inner, outer, metal, disc]) {
     m.frustumCulled = false
     group.add(m)
   }
-  const things = O.SUBJECT_OBJECTS.map((mk, i) => {
+  const things: { g: THREE.Group; hit: THREE.Mesh; big: number }[] = []
+  for (const [i, mk] of O.SUBJECT_OBJECTS.entries()) {
     const g = O.make(k.m, mk, k.q)
     const hit = new THREE.Mesh(new THREE.SphereGeometry(1.05, 8, 6), new THREE.MeshBasicMaterial({ visible: false }))
     hit.userData.id = i
     g.add(hit)
     group.add(g)
-    return { g, hit, big: 0 }
-  })
+    things.push({ g, hit, big: 0 })
+    await k.rest()
+  }
   const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 0.9, 3.4, 40, 1, true), shaft('#b98bff', 0.55))
   cone.position.set(0, 0.35, RING)
   const glow = k.m.aura('#7a3bff', 20, 0.62)
@@ -460,7 +493,7 @@ export function subjects(k: Kit): Chapter {
   return {
     group,
     from: 2,
-    to: 4.02,
+    to: 3.85,
     hot: things.map((t) => t.hit),
     tick(f) {
       const near = smooth(1 - Math.abs(f.s - 3) * 0.95)
@@ -584,7 +617,7 @@ function planks() {
   return t
 }
 
-export function room(k: Kit): Chapter {
+export async function room(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   group.position.z = Z.room
   // The door.
@@ -618,7 +651,8 @@ export function room(k: Kit): Chapter {
   }
   const L = leaf(-1)
   const R = leaf(1)
-  const light = new THREE.Mesh(
+  await k.rest()
+  const glare = new THREE.Mesh(
     new THREE.PlaneGeometry(W * 2, H),
     new THREE.ShaderMaterial({
       uniforms: { uO: { value: 1 } },
@@ -629,7 +663,7 @@ export function room(k: Kit): Chapter {
       transparent: true,
     }),
   )
-  light.position.set(0, H / 2, -0.4)
+  glare.position.set(0, H / 2, -0.4)
   const rays = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), new THREE.ShaderMaterial({
     uniforms: { uO: { value: 1 } },
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -643,22 +677,21 @@ export function room(k: Kit): Chapter {
   rays.position.set(0, 0.02, 4.7)
   const halo = k.m.aura('#ff9d3d', 15, 0.6)
   halo.position.set(0, 2.8, -1.2)
-  door.add(light, rays, halo)
-  const lamp = new THREE.PointLight('#ffb25a', 30, 16, 1.3)
-  lamp.position.set(0, 2.2, 3.4)
-  door.add(lamp)
+  door.add(glare, rays, halo)
 
   // The classroom behind it.
   const cls = new THREE.Group()
   group.add(cls)
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(46, 30), new THREE.MeshStandardMaterial({ map: planks(), roughness: 0.32, metalness: 0.15, envMapIntensity: 0.55 }))
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(46, 30), gloss({ map: planks(), rough: 0.34, metal: 0.12, env: 0.5, lit: 0.45 }))
   floor.rotation.x = -Math.PI / 2
   floor.position.set(0, 0, -9)
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(46, 12), new THREE.MeshStandardMaterial({ color: '#1c2c50', roughness: 0.9, envMapIntensity: 0.25 }))
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(46, 12), gloss({ color: '#1c2c50', rough: 0.95, env: 0.2, lit: 0.7 }))
   wall.position.set(0, 6, -20.2)
   cls.add(floor, wall)
+  await k.rest()
   const bt = boardArt(k)
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.19), new THREE.MeshStandardMaterial({ map: bt, emissiveMap: bt, emissive: '#ffffff', emissiveIntensity: 0.42, roughness: 0.6, envMapIntensity: 0.4 }))
+  await k.rest()
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.19), gloss({ map: bt, rough: 0.6, env: 0.4, glow: 0.4 }))
   board.position.set(0, 3.35, -19.96)
   cls.add(board)
   const st = new Thing(k.q)
@@ -688,6 +721,7 @@ export function room(k: Kit): Chapter {
   globe.scale.setScalar(0.42)
   globe.position.set(2.6, 1.62, -17.1)
   cls.add(globe)
+  await k.rest()
   // Student desks.
   const d = new Thing(k.q)
   d.box('wood', 1.55, 0.08, 0.78, at(0, 0.92, 0), 0.025)
@@ -708,8 +742,9 @@ export function room(k: Kit): Chapter {
     im.frustumCulled = false
     cls.add(im)
   }
+  await k.rest()
   // Windows with evening light.
-  const win = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb060').multiplyScalar(1.5) })
+  const win = neon('#ffb060', 1.5)
   const beamMat = shaft('#ffb765', 0.085, false)
   const wf = new Thing(k.q)
   for (const z of [-7.5, -12, -16.5]) {
@@ -741,13 +776,10 @@ export function room(k: Kit): Chapter {
   const pool = k.m.aura('#ffd27a', 4.4, 0.2)
   pool.position.set(1.8, 0.9, -17.4)
   cls.add(pool)
-  const key = new THREE.PointLight('#ffcf8a', 40, 18, 1.2)
-  key.position.set(1.4, 5.4, -15)
-  cls.add(key)
   return {
     group,
     from: 3,
-    to: 6.02,
+    to: 5.85,
     tick(f) {
       const e = smooth(f.door)
       const near = smooth(1 - Math.abs(f.s - 4) * 0.8)
@@ -760,20 +792,20 @@ export function room(k: Kit): Chapter {
       door.position.z = thru * 5
       door.visible = f.s < 4.82
       const b = (0.55 + e * 0.6) * (0.3 + near * 0.7)
-      ;(light.material as THREE.ShaderMaterial).uniforms.uO.value = 1 - smooth((f.s - 4.25) / 0.35)
+      ;(glare.material as THREE.ShaderMaterial).uniforms.uO.value = 1 - smooth((f.s - 4.25) / 0.35)
       ;(rays.material as THREE.ShaderMaterial).uniforms.uO.value = b * (1 - thru)
       ;(halo.material as THREE.SpriteMaterial).opacity = b * 0.62 * (1 - thru)
-      lamp.intensity = 26 * b * (1 - thru)
+      lamp.at(door, 0, 2.4, 3.2, '#ffb25a', 5 * b * (1 - thru))
       cls.visible = f.s > 4.12
       globe.rotation.y = f.t * 0.4
-      key.intensity = 40 + Math.sin(f.t * 1.7) * 2
+      if (cls.visible) lamp.at(cls, 1.4, 4.6, -14.6, '#ffcf8a', (3.4 + Math.sin(f.t * 1.7) * 0.15) * (0.2 + 0.8 * thru))
     },
   }
 }
 
 /* --------------------------------------------------------------- process */
 
-export function process(k: Kit): Chapter {
+export async function process(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   group.position.z = Z.path
   const curve = new THREE.CatmullRomCurve3(STOPS.map(([x, y, z]) => new THREE.Vector3(x, y - 0.98, z)))
@@ -781,7 +813,9 @@ export function process(k: Kit): Chapter {
   group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 160, 0.05, 8), mat))
   const cols = ['#4f86ff', '#4df0c0', '#ffb63a', '#b98bff', '#ff5c9d']
   const pads = (['glowBlue', 'glowMint', 'glowGold', 'glowBlue', 'glowPink'] as const).map((c) => O.make(k.m, O.pad(c), k.q))
-  const stops = [O.school, O.board, O.letter, O.tick, O.cap].map((mk, i) => {
+  await k.rest()
+  const stops: { g: THREE.Group; cone: THREE.Mesh; on: number; p: THREE.Vector3 }[] = []
+  for (const [i, mk] of [O.school, O.board, O.letter, O.tick, O.cap].entries()) {
     const g = O.make(k.m, mk, k.q)
     const [x, y, z] = STOPS[i]
     pads[i].position.set(x, y - 0.95, z)
@@ -790,12 +824,13 @@ export function process(k: Kit): Chapter {
     const glow = k.m.aura(cols[i], 9, 0.3)
     glow.position.set(x, y + 0.4, z - 3.4)
     group.add(g, pads[i], cone, glow)
-    return { g, cone, on: 0, p: new THREE.Vector3(x, y, z) }
-  })
+    stops.push({ g, cone, on: 0, p: new THREE.Vector3(x, y, z) })
+    await k.rest()
+  }
   return {
     group,
     from: 5.1,
-    to: 7.02,
+    to: 6.85,
     tick(f) {
       mat.uniforms.uT.value = f.t
       mat.uniforms.uTo.value = 0.02 + (f.walk / 4) * 0.98
@@ -814,14 +849,14 @@ export function process(k: Kit): Chapter {
 
 /* ----------------------------------------------- register, about, contact */
 
-export function desk(k: Kit): Chapter {
+export async function desk(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   group.position.z = Z.form
   const cast: [O.Maker, V3, number][] = [
-    [O.letter, [-5.5, 1.5, -1], 0.85],
-    [O.pencil, [5.4, 1.9, -1], 1],
-    [O.cap, [5.3, -1.5, 0], 0.8],
-    [O.school, [-5.3, -1.6, 0], 0.8],
+    [O.letter, [-5, 2.7, -2], 0.8],
+    [O.pencil, [6.2, 2.3, -1], 1],
+    [O.cap, [6, -2.3, 0], 0.8],
+    [O.school, [-5.6, -2.9, 0], 0.85],
   ]
   const things = cast.map(([mk, p, s], i) => {
     const g = O.make(k.m, mk, k.q)
@@ -836,7 +871,7 @@ export function desk(k: Kit): Chapter {
   return {
     group,
     from: 6.2,
-    to: 8.02,
+    to: 7.85,
     tick(f) {
       for (const { g, p, i } of things) {
         g.position.y = p[1] + Math.sin(f.t * 0.9 + i * 2) * 0.16
@@ -846,7 +881,7 @@ export function desk(k: Kit): Chapter {
   }
 }
 
-export function world(k: Kit): Chapter {
+export async function world(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   group.position.z = Z.globe
   const spin = new THREE.Group()
@@ -871,6 +906,7 @@ export function world(k: Kit): Chapter {
     spin.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(nodes[a], mid, nodes[b]), 44, 0.02, 6), m))
     return m
   })
+  await k.rest()
   const icons = nodes.map((p, i) => {
     const g = O.make(k.m, i % 2 ? O.cap : O.school, k.q * 0.7)
     g.scale.setScalar(0.34)
@@ -884,10 +920,11 @@ export function world(k: Kit): Chapter {
   group.add(a)
 
   // The letter to Vineela.
+  await k.rest()
   const mail = O.make(k.m, O.envelope, k.q)
-  mail.position.set(9.5, 0.1, 5)
+  mail.position.set(15, 0.1, 7)
   const b = k.m.aura('#ff8a3d', 9, 0.6)
-  b.position.set(9.5, 0.1, 2.4)
+  b.position.set(15, 0.1, 4.4)
   const orbit = [O.pencil, O.glyph('A', 'gold'), O.tick].map((mk) => {
     const g = O.make(k.m, mk, k.q)
     group.add(g)
@@ -903,7 +940,7 @@ export function world(k: Kit): Chapter {
     to: 9.7,
     hot: [hit],
     tick(f) {
-      spin.rotation.y = f.t * 0.1
+      spin.rotation.y += f.dt * 0.1 + f.drag
       spin.visible = f.s < 9.6
       mats.forEach((m, i) => (m.uniforms.uT.value = f.t + i * 0.37))
       icons.forEach((g, i) => g.rotateY(f.dt * (i % 2 ? 0.6 : -0.6)))
@@ -911,7 +948,7 @@ export function world(k: Kit): Chapter {
       mail.rotation.set(-0.08 - f.py * 0.3 + Math.sin(f.t * 0.7) * 0.05, -0.32 + f.px * 0.5 + Math.sin(f.t * 0.5) * 0.1 + f.pulse * 2, Math.sin(f.t * 0.8) * 0.05)
       orbit.forEach((g, i) => {
         const w = f.t * 0.45 + (i * Math.PI * 2) / 3
-        g.position.set(9.5 + Math.cos(w) * 1.9, 0.2 + Math.sin(w * 1.3 + i) * 0.7, 5 + Math.sin(w) * 1.5)
+        g.position.set(15 + Math.cos(w) * 1.9, 0.2 + Math.sin(w * 1.3 + i) * 0.7, 7 + Math.sin(w) * 1.5)
         g.rotation.set(0.2, f.t * 0.6 + i, 0.3)
         g.scale.setScalar(0.32)
       })
