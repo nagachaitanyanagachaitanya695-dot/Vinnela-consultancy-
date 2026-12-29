@@ -1,0 +1,54 @@
+# Looks at the website every ten minutes. If it does not answer, an issue is
+# opened here and GitHub sends an email. The issue closes itself once it is back.
+name: Uptime
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+concurrency:
+  group: uptime
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      SITE: https://vineela-psi.vercel.app
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: The website is not answering
+    steps:
+      - name: Look at the website
+        id: look
+        run: |
+          problem=""
+          # Four tries with longer and longer waits, so one slow moment is no alarm.
+          for wait in 5 15 45 0; do
+            problem=""
+            code=$(curl -sS -m 20 -o page.html -w '%{http_code}' "$SITE/" || true)
+            if [ "$code" != 200 ] || ! grep -q Vineela page.html; then
+              problem="The first page answered with ${code:-nothing}."
+            else
+              code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "$SITE/api/health" || true)
+              # 404: a version from before the health check existed.
+              case "$code" in
+                200|404) ;;
+                *) problem="The page works, but its database check answered with ${code:-nothing}." ;;
+              esac
+            fi
+            [ -z "$problem" ] && break
+            sleep "$wait"
+          done
+          echo "problem=$problem" >> "$GITHUB_OUTPUT"
+          echo "${problem:-Everything answers.}"
+      - name: Raise or close the alarm
+        env:
+          PROBLEM: ${{ steps.look.outputs.problem }}
+        run: |
+          open=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$PROBLEM" ] && [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --body "$PROBLEM Checked four times at $(date -u '+%H:%M UTC on %d %B'). Address: $SITE. This closes itself when the website is back."
+          elif [ -z "$PROBLEM" ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "Back since $(date -u '+%H:%M UTC on %d %B')."
+          fi

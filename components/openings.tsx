@@ -1,5 +1,5 @@
 'use client'
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { REGIONS, SUBJECTS, chatLink, plural, regionById, slug, subjectOf, type RegionId } from '@/lib/content'
 import { director } from '@/lib/director'
 import { matching, store, useStore } from '@/lib/store'
@@ -7,9 +7,23 @@ import { Tilt } from './motion'
 import { Rise } from './rise'
 import { WhatsApp } from './whatsapp'
 
+/** Cards made at a time. The next ones are made as the reader gets near, so a long list never holds up a phone. */
+const LOT = 12
+
 export function Openings() {
   const q = useStore()
-  const list = matching(q)
+  const all = matching(q)
+  const [lots, setLots] = useState(1)
+  const end = useRef<HTMLDivElement>(null)
+  const list = all.slice(0, lots * LOT)
+  const rest = all.length > list.length
+  useEffect(() => setLots(1), [q.keyword, q.region, q.subject])
+  useEffect(() => {
+    if (!rest || !end.current) return
+    const io = new IntersectionObserver((es) => es[es.length - 1].isIntersecting && setLots((n) => n + 1), { rootMargin: '900px 0px' })
+    io.observe(end.current)
+    return () => io.disconnect()
+  }, [rest, lots])
   const filtered = !!(q.keyword || q.region || q.subject)
 
   return (
@@ -45,7 +59,7 @@ export function Openings() {
             </select>
           </div>
           <p className="finder-count" role="status">
-            {plural(list.length)}
+            {plural(all.length)}
             {filtered && (
               <button type="button" onClick={() => store.set({ keyword: '', region: '', subject: '' })}>
                 Clear filters
@@ -54,7 +68,7 @@ export function Openings() {
           </p>
         </form>
         {list.length ? (
-          <ul className="cards">
+          <ul className="cards" data-many={all.length > LOT || undefined}>
             {list.map((o, i) => {
               const r = regionById(o.region)
               const s = subjectOf(o)
@@ -108,6 +122,7 @@ export function Openings() {
             </a>
           </div>
         )}
+        {rest && <div ref={end} aria-hidden />}
       </div>
     </section>
   )

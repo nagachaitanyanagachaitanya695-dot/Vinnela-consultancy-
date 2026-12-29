@@ -5,7 +5,8 @@
   --ink: #030718;
   --deep: #0a1030;
   --chalk: #f4f6ff;
-  --soft: #bcc7e6;
+  /* Light enough to read outdoors, in full sun. */
+  --soft: #e3e9fb;
   --line: rgb(168 192 255 / 0.2);
   --pad: clamp(1.25rem, 4.6vw, 5rem);
   --settle: cubic-bezier(0.16, 1, 0.3, 1);
@@ -36,7 +37,7 @@ body {
   margin: 0;
   font-size: 1.0625rem;
   line-height: 1.5;
-  font-weight: 430;
+  font-weight: 480;
   overflow-x: clip;
 }
 h1,
@@ -216,7 +217,7 @@ h3 {
 .lead {
   font-size: clamp(1.0625rem, 1.3vw, 1.3rem);
   line-height: 1.46;
-  color: #dbe3fa;
+  color: #eef2ff;
   max-width: 34em;
   text-wrap: pretty;
 }
@@ -652,7 +653,7 @@ h2,
   max-width: 31rem;
   font-size: clamp(1.0625rem, 1.25vw, 1.25rem);
   line-height: 1.46;
-  color: #dbe3fa;
+  color: #eef2ff;
   text-shadow: 0 2px 24px rgb(3 7 24 / 0.8);
 }
 .ask {
@@ -685,14 +686,14 @@ input {
     box-shadow 0.2s;
 }
 input::placeholder {
-  color: #93a1c9;
+  color: #bcc7e6;
   opacity: 1;
 }
 select {
   appearance: none;
   padding-right: 2.4rem;
   text-overflow: ellipsis;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bcc7e6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e3e9fb' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.8rem center;
   background-size: 1.2rem;
@@ -727,7 +728,7 @@ input:focus {
   padding: 0.3rem 0.95rem 0.4rem;
   border-radius: 999px;
   background: rgb(4 8 30 / 0.66);
-  color: #dbe3fa;
+  color: #eef2ff;
   font-size: 1rem;
   transition: opacity 0.6s 1.6s;
 }
@@ -803,7 +804,7 @@ input:focus {
 .openings-head p {
   margin-top: 1rem;
   font-size: 1.2rem;
-  color: #dbe3fa;
+  color: #eef2ff;
 }
 .finder {
   margin-top: 2.4rem;
@@ -972,7 +973,7 @@ input:focus {
 }
 .none p {
   max-width: 38em;
-  color: #dbe3fa;
+  color: #eef2ff;
 }
 
 /* ------------------------------------------------ pinned 3D chapters */
@@ -1057,7 +1058,8 @@ input:focus {
 .hello {
   position: absolute;
   right: var(--pad);
-  bottom: clamp(2rem, 6svh, 4rem);
+  /* Clear of the round WhatsApp button. */
+  bottom: clamp(5.6rem, 13svh, 7.5rem);
   max-width: 34rem;
   text-align: right;
   text-shadow: 0 2px 26px rgb(2 8 20 / 0.9);
@@ -1075,7 +1077,7 @@ input:focus {
 }
 .hello a,
 .now a {
-  color: var(--c, var(--a));
+  color: color-mix(in srgb, var(--c, var(--a)) 45%, #fff);
   font-weight: 650;
 }
 @keyframes flap {
@@ -1124,7 +1126,9 @@ input:focus {
   line-height: 1;
   white-space: nowrap;
   color: var(--chalk);
-  text-shadow: 0 0 60px color-mix(in srgb, var(--a) 70%, transparent);
+  text-shadow:
+    0 1px 12px rgb(3 7 24 / 0.9),
+    0 0 60px color-mix(in srgb, var(--a) 60%, transparent);
 }
 .now-name span {
   display: inline-block;
@@ -1264,7 +1268,7 @@ input:focus {
 }
 .process li {
   transition: opacity 0.4s;
-  opacity: 0.55;
+  opacity: 0.8;
 }
 .process li[data-now],
 .process li[data-done] {
@@ -1285,7 +1289,7 @@ input:focus {
 }
 .process li p {
   margin-top: 0.5rem;
-  color: #d5e6ee;
+  color: #eef2ff;
   opacity: 0;
   transform: perspective(600px) rotateX(-60deg);
   transform-origin: 50% 0;
@@ -1395,6 +1399,25 @@ input:focus {
 }
 .face form .btn {
   width: 100%;
+}
+.face form[hidden] {
+  display: none;
+}
+.face form .oops {
+  margin-top: 0.35rem;
+}
+.trap {
+  position: absolute;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.btn[aria-disabled] {
+  opacity: 0.75;
 }
 .note {
   margin-top: 1.15rem;
@@ -1687,7 +1710,9 @@ input:focus {
   }
   .hello {
     order: 2;
-    position: static;
+    position: relative;
+    right: auto;
+    bottom: auto;
     margin-top: auto;
     text-align: left;
   }
@@ -1882,5 +1907,75 @@ input:focus {
   }
   .btn.quiet {
     box-shadow: inset 0 0 0 1px rgb(180 200 255 / 0.36), 0 5px 0 rgb(8 14 44 / 0.9);
+  }
+}
+
+/* ------------------------------------------------------ page not found */
+.lost {
+  min-height: 100svh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.4rem;
+  padding: 2rem var(--pad);
+}
+.lost h1 {
+  font-size: clamp(2.6rem, 7vw, 5rem);
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Cards of a long list that are off the screen are not drawn at all. */
+.cards[data-many] > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30rem;
+}
+
+/* --------------------------------------------------- reading in the sun */
+/* A soft shade behind the words keeps them clear while the 3D shines around them. */
+:root {
+  --shade: rgb(3 7 24 / 0.66);
+}
+:is(.subjects-head, .subjects-foot, .process-head, .process-foot, .states-side, .hello, .register header, .about .side, .contact .side) {
+  isolation: isolate;
+}
+:is(.subjects-head, .subjects-foot, .process-head, .states-side, .register header, .about .side, .contact .side) {
+  position: relative;
+}
+:is(.subjects-head, .subjects-foot, .process-head, .process-foot, .states-side, .hello, .register header, .about .side, .contact .side)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0.4rem;
+  border-radius: 2rem;
+  background: var(--shade);
+  box-shadow: 0 0 2.6rem 2rem var(--shade);
+  pointer-events: none;
+}
+.process-head {
+  align-self: flex-start;
+}
+:is(.subjects-foot, .process-foot)::before {
+  inset: -3.5rem calc(var(--pad) * -1) -12svh;
+  border-radius: 0;
+  box-shadow: none;
+  background: linear-gradient(transparent, var(--shade) 5rem);
+}
+/* On narrow screens this text sits above and below the map, which must stay bright. */
+@media (max-width: 760px), (max-aspect-ratio: 0.92) {
+  .states-side::before {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .subjects-foot {
+    padding-bottom: 3.4rem;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --shade: rgb(3 7 24 / 0.9);
+    --soft: #fff;
+    --line: rgb(220 230 255 / 0.6);
   }
 }

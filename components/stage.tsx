@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { OPENINGS, REGIONS, chatLink, subjectOf } from '@/lib/content'
 import { director } from '@/lib/director'
+import { findPlace, keepPlace } from '@/lib/place'
 
 /** Pictures of the same places, for browsers without WebGL. */
 const FLAT: [number, string][] = [[1, 'hero'], [2, 'states'], [3, 'subjects'], [4, 'teachers'], [5, 'schools'], [6, 'process'], [7, 'register'], [8, 'about'], [9, 'contact'], [10, 'end']]
@@ -43,6 +44,8 @@ export function Stage() {
     off.push(() => clearTimeout(late))
 
     director.start(el, still)
+    if (life === 0) findPlace()
+    off.push(keepPlace())
     if (mouse && !still)
       void import('lenis').then(({ default: Lenis }) => {
         if (!dead) director.lenis = new Lenis({ autoRaf: false, lerp: 0.11 })

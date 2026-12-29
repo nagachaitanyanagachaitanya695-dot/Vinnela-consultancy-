@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/next'
 import { About, Contact, Footer } from '@/components/closing'
 import { Greetings } from '@/components/greetings'
 import { Hero } from '@/components/hero'
@@ -26,7 +27,8 @@ export default function Page() {
         <Teachers />
         <Schools />
         <Process />
-        <Register />
+        {/* Without a database the form writes an email instead. */}
+        <Register saves={!!process.env.DATABASE_URL} />
         <About />
         <Contact />
       </main>
@@ -34,6 +36,7 @@ export default function Page() {
       <ChatButton />
       <Reveals />
       <Pointer />
+      {process.env.NODE_ENV === 'production' && <Analytics />}
     </>
   )
 }

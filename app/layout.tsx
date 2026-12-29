@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
-import { Analytics } from '@vercel/analytics/next'
 import { SITE } from '@/lib/content'
+import { EARLY } from '@/lib/early'
 import { fontVars } from './fonts'
 import './globals.css'
 
@@ -18,12 +18,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={fontVars} suppressHydrationWarning>
       <head>
-        {/* Motion only hides things when scripts can bring them back. */}
-        <script dangerouslySetInnerHTML={{ __html: "(function(c){c.add('js');var on;try{on=localStorage.getItem('motion')==='on'}catch(e){}if(!on&&matchMedia('(prefers-reduced-motion: reduce)').matches)c.add('calm')})(document.documentElement.classList)" }} />
+        <script dangerouslySetInnerHTML={{ __html: EARLY }} />
       </head>
       <body>
         {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
   )
