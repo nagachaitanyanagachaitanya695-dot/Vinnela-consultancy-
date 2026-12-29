@@ -12,7 +12,7 @@ const vert = /* glsl */ `
 attribute vec3 p1, p2, p3, p4, p5, p6, p7, p8, p9;
 attribute vec4 rnd;
 attribute float reg;
-uniform float uD, uT, uPx, uReg, uPulse, uRoom, uFar, uSweep, uKeep;
+uniform float uD, uT, uPx, uReg, uPulse, uRoom, uFar, uSweep, uKeep, uMuch;
 uniform vec3 uA, uB, uCore, uZ1, uPtr;
 uniform vec4 uWave;
 varying vec3 vC;
@@ -98,7 +98,7 @@ void main() {
   vA *= 1. - indoors * .62;
   float size = (1. + rnd.w * rnd.w * 3.4) * (1. - indoors * .45) * (1. + uPulse * .5);
   if (uD < 1.02) size = min(size, 2.6) * 1.35;
-  gl_PointSize = clamp(uPx * size / -mv.z, 1., 34.) * step(rnd.x, uKeep);
+  gl_PointSize = clamp(uPx * size / -mv.z, 1., 34.) * step(rnd.x, uKeep) * smoothstep(uMuch + .02, uMuch - .02, rnd.z);
   gl_Position = projectionMatrix * mv;
 }`
 
@@ -126,6 +126,7 @@ export class Dust {
     uFar: { value: 14 },
     uSweep: { value: -20 },
     uKeep: { value: 1 },
+    uMuch: { value: 1 },
     uA: { value: new THREE.Color('#fff') },
     uB: { value: new THREE.Color('#ffc24d') },
     uCore: { value: new THREE.Vector3(...CORE) },

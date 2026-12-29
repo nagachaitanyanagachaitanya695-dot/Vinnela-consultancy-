@@ -56,7 +56,8 @@ down, which GitHub sends by email. GitHub pauses it after 60 days without a chan
 | File | What it holds |
 | --- | --- |
 | `three/world.ts` | camera flight, opening, quality keeper |
-| `three/scenes.ts` | the chapters: the golden rings, map, subjects, door, classroom, steps, forms, globe, name |
+| `three/scenes.ts` | the chapters: the night studio, map, subjects, door, classroom, steps, forms, globe, name |
+| `three/studio.ts` | the studio itself: dark wall, mirror floor, neon rings, floating beads |
 | `three/warp.ts` | streaks of light during the flights |
 | `three/objects.ts` | the school objects |
 | `three/dust.ts` | the chalk dust and the words it writes |

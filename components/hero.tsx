@@ -64,7 +64,7 @@ export function Hero() {
           <Rise as="h1" by="letter" text="Find your next teaching opportunity." now />
           <p className="hero-lead">Connecting passionate teachers with meaningful opportunities across South India. Your next chapter in education starts with the right connection.</p>
         </div>
-        <p className="hint">Tap the rings, or drag to spin them</p>
+        <p className="hint">Tap the studio, or drag to turn it</p>
         <MotionSwitch />
         <form className="ask glass" onSubmit={search}>
           <div className="ask-field">

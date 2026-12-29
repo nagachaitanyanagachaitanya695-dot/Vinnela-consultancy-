@@ -2,11 +2,10 @@ import * as THREE from 'three'
 import type { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { Dust } from './dust'
-import { Flow } from './flow'
 import { light, Matter, studio } from './matter'
 import * as S from './scenes'
-import { Sky } from './sky'
-import { CORE, ORDER, STOPS, VIEWS, type View } from './views'
+import { Backdrop, Floor, setGlow } from './studio'
+import { CORE, FLOORS, ORDER, STOPS, STUDIO, VIEWS, type View } from './views'
 import { Warp } from './warp'
 
 const FOV = 34
@@ -45,13 +44,6 @@ interface Pose {
   oy: number
 }
 
-/** How strong the ribbons are in each chapter: bright on the way, quiet where there is much to read. */
-const RIBBON = [0, 0.34, 0.45, 0.5, 0.4, 0, 0.48, 0.3, 0.16, 0.3, 0.3]
-const ramp = (l: number[], s: number) => {
-  const i = Math.min(l.length - 2, Math.max(0, Math.floor(s)))
-  return l[i] + (l[i + 1] - l[i]) * Math.min(1, Math.max(0, s - i))
-}
-
 /** One camera flying through every chapter of the page. */
 export class World {
   /** Where the page wants to be, in views; `s` is where the camera is. */
@@ -62,7 +54,7 @@ export class World {
   walk = 0
   door = 0
   opened = false
-  /** Scroll speed in screens per second: the lens widens and the ribbons spread. */
+  /** Scroll speed in screens per second: the lens widens. */
   rush = 0
   /** Accent colours of the chapter on screen, for the page to pick up. */
   tint = { a: new THREE.Color('#ffc24d'), b: new THREE.Color('#5b9bff') }
@@ -79,8 +71,8 @@ export class World {
   private fresh: S.Chapter[] = []
   private matter: Matter
   private dust: Dust
-  private flow: Flow
-  private sky: Sky
+  private wall = new Backdrop()
+  private floor: Floor
   private warp: Warp
   private flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   private a: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
@@ -130,11 +122,10 @@ export class World {
     this.env = studio(r)
     this.scene.background = this.bg.set('#02030a')
     this.matter = new Matter()
+    this.floor = new Floor(o.lite)
     this.dust = new Dust(o.lite ? 11000 : 28000)
-    this.flow = new Flow(o.lite)
-    this.sky = new Sky(o.lite)
     this.warp = new Warp(o.lite ? 70 : 150)
-    this.scene.add(this.sky.mesh, this.dust.points, this.flow.mesh, this.camera)
+    this.scene.add(this.wall.mesh, this.floor.mesh, this.dust.points, this.camera)
     this.camera.add(this.warp.mesh)
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }))
     this.flash.position.z = -0.5
@@ -155,7 +146,7 @@ export class World {
     const target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 })
     const c = new EffectComposer(this.renderer, target)
     c.addPass(new RenderPass(this.scene, this.camera))
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.36, 0.6, 0.9)
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.2, 0.55, 0.95)
     c.addPass(this.bloom)
     c.addPass(new OutputPass())
     this.composer = c
@@ -176,6 +167,7 @@ export class World {
     this.named = true
     await rest()
     S.setGain(this.lite ? 0.45 : 1)
+    setGlow(this.lite ? 0.5 : 0.8)
     const kit: S.Kit = { m: this.matter, q: this.lite ? 0.55 : 1, pins: this.o.pins, rest, ...fonts }
     const filled = this.dust.fill(fonts.latin, rest)
     // The place the reader is looking at comes first.
@@ -246,7 +238,6 @@ export class World {
     }
     this.camera.aspect = this.w / this.h
     this.camera.updateProjectionMatrix()
-    this.flow.u.uWide.value = this.w < this.h ? 0.62 : 1.25
   }
 
   private place(name: (typeof ORDER)[number], out: Pose) {
@@ -321,16 +312,22 @@ export class World {
     u.uReg.value = this.region
     u.uFar.value = dist
     const inRoom = smooth((s - 4.2) / 0.4) * (1 - smooth((s - 5.3) / 0.4))
-    const y = this.sky.u
-    this.sky.mesh.position.copy(cam.position)
+    const [f0, l0, d0] = STUDIO[A]
+    const [f1, l1, d1] = STUDIO[B]
+    u.uMuch.value = d0 + (d1 - d0) * e
+    const glow = l0 + (l1 - l0) * e
+    const y = this.wall.u
+    this.wall.mesh.position.copy(cam.position)
     y.uBg.value.copy(this.bg)
-    y.uA.value.copy(this.tint.a)
-    y.uB.value.copy(this.tint.b)
-    y.uK.value = 0.42 * smooth(s * 1.4) * (1 - inRoom)
-    this.flow.u.uA.value.copy(this.tint.a)
-    this.flow.u.uB.value.copy(this.tint.b)
-    this.flow.u.uOn.value = ramp(RIBBON, s) * (this.w < this.h * 0.8 ? 0.55 : 1)
-    light.uKeyC.value.set('#dfe8ff').multiplyScalar(1.05 - inRoom * 0.75)
+    y.uK.value = glow
+    const g = this.floor.u
+    light.uFloor.value = FLOORS[A] + (FLOORS[B] - FLOORS[A]) * e
+    g.uBg.value.copy(this.bg)
+    g.uC.value.copy(this.look)
+    g.uK.value = f0 + (f1 - f0) * e
+    this.floor.mesh.visible = g.uK.value > 0.01
+    this.floor.mesh.position.set(this.look.x, light.uFloor.value, this.look.z)
+    light.uKeyC.value.set('#dfe8ff').multiplyScalar(0.72 - inRoom * 0.42)
     light.uFillC.value.copy(this.tint.b).multiplyScalar(0.8 - inRoom * 0.4)
     const fl = Math.exp(-Math.pow((s - 4.42) / 0.11, 2)) * 0.88
     this.flash.visible = fl > 0.01
@@ -402,9 +399,7 @@ export class World {
     u.uPulse.value = this.pulse
     u.uWave.value.w = this.wave
     u.uSweep.value = -13 + this.held * 21
-    this.flow.u.uT.value = this.t
-    this.sky.u.uT.value = this.t
-    this.flow.u.uPush.value = this.pulse + this.zoom * 0.7
+    light.uT.value = this.t
     this.camera.updateMatrixWorld()
     if (this.finger) {
       this.camera.getWorldDirection(this.tmp)

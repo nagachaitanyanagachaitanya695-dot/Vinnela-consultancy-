@@ -10,10 +10,11 @@ export type Maker = (t: Thing) => void
 
 export const pencil: Maker = (t) => {
   const r = 0.2
-  t.cyl('gold', r, r, 1.5, at(0, 0.1), 6)
-  t.cyl('chrome', r * 1.04, r * 1.04, 0.2, at(0, 0.94))
-  t.cyl('pink', r * 0.95, r * 0.98, 0.2, at(0, 1.12))
-  t.cyl('white', r, 0.06, 0.34, at(0, -0.82), 6)
+  t.cyl('paint', r, r, 1.5, at(0, 0.1), 6)
+  t.cyl('chrome', r * 1.02, r * 1.02, 0.28, at(0, 0.98))
+  for (let i = 0; i < 4; i++) t.ring('chrome', r * 1.02, 0.016, at(0, 0.88 + i * 0.066, 0, PI / 2), 36)
+  t.turn('eraser', [[0, 0.3], [r * 0.6, 0.29], [r * 0.9, 0.24], [r * 0.98, 0.14], [r * 0.98, 0]], at(0, 1.11), 28)
+  t.cyl('cedar', r, 0.06, 0.34, at(0, -0.82), 6)
   t.cyl('ink', 0.06, 0.004, 0.12, at(0, -1.05), 12)
 }
 export const atom: Maker = (t) => {
@@ -32,9 +33,9 @@ export const globe: Maker = (t) => {
     t.ring('gold', Math.sqrt(0.72 ** 2 - y * y) + 0.004, 0.007, at(0, y + 0.12, 0, PI / 2), 64)
   }
   for (let i = 0; i < 6; i++) t.ring('gold', 0.726, 0.007, at(0, 0.12, 0, 0, (i * PI) / 6), 64)
-  t.ring('gold', 0.86, 0.035, at(0, 0.12, 0, 0, 0, -PI / 2 + 0.4), 64, PI)
-  t.cyl('gold', 0.04, 0.04, 0.26, at(0, -0.86))
-  t.turn('gold', [[0, 0.1], [0.1, 0.08], [0.34, 0.02], [0.44, -0.04], [0.44, -0.08], [0, -0.08]], at(0, -1.0))
+  t.ring('chrome', 0.86, 0.035, at(0, 0.12, 0, 0, 0, -PI / 2 + 0.4), 64, PI)
+  t.cyl('chrome', 0.04, 0.04, 0.26, at(0, -0.86))
+  t.turn('ink', [[0, 0.1], [0.1, 0.08], [0.34, 0.02], [0.44, -0.04], [0.44, -0.08], [0, -0.08]], at(0, -1.0))
 }
 export const flask: Maker = (t) => {
   t.turn('glass', [[0, -0.86], [0.66, -0.86], [0.74, -0.8], [0.72, -0.68], [0.24, 0.28], [0.22, 0.34], [0.22, 0.86], [0.28, 0.92]])
@@ -111,9 +112,10 @@ export const bars: Maker = (t) => {
 }
 export const calculator: Maker = (t) => {
   const m = at(0, 0, 0, -0.18)
-  t.box('ink', 1.16, 1.72, 0.2, m, 0.1)
-  t.box('glowMint', 0.92, 0.32, 0.03, at(0, 0.56, 0.1).premultiply(m), 0.01)
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) t.box(c === 3 ? 'gold' : r === 0 ? 'sky' : 'white', 0.2, 0.2, 0.09, at(-0.36 + c * 0.24, 0.2 - r * 0.26, 0.12).premultiply(m), 0.035)
+  t.box('gold', 1.2, 1.76, 0.14, m, 0.07)
+  t.box('ink', 1.14, 1.7, 0.2, m, 0.09)
+  t.box('green', 0.94, 0.34, 0.03, at(0, 0.58, 0.1).premultiply(m), 0.015)
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) t.box(c < 3 ? 'rubber' : r < 3 ? 'paint' : 'eraser', 0.2, 0.2, 0.12, at(-0.36 + c * 0.24, 0.22 - r * 0.26, 0.12).premultiply(m), 0.05)
 }
 export const cricket: Maker = (t) => {
   for (const x of [-0.17, 0, 0.17]) t.cyl('gold', 0.045, 0.045, 1.5, at(x - 0.36, -0.12, -0.2), 18)
@@ -168,13 +170,18 @@ export const blocks: Maker = (t) => {
   cube(0.02, 0.28, 0.02, 0.35, 'gold', 'C')
 }
 export const cap: Maker = (t) => {
-  t.box('ink', 1.5, 0.07, 1.5, at(0, 0.26, 0, 0, PI / 4), 0.025)
-  for (let i = 0; i < 4; i++) t.box('gold', 1.54, 0.03, 0.03, at(0, 0.26, 0, 0, PI / 4 + (i * PI) / 2).multiply(at(0, 0, 0.75)), 0.01)
-  t.turn('ink', [[0.5, 0.24], [0.52, -0.24], [0.48, -0.26], [0.46, 0.2]])
-  t.ring('gold', 0.52, 0.03, at(0, -0.22, 0, PI / 2), 60)
-  t.ball('gold', 0.07, at(0, 0.32), 16)
-  t.tube('gold', [[0, 0.33, 0], [0.4, 0.33, 0.36], [0.68, 0.27, 0.6], [0.72, 0, 0.63], [0.72, -0.24, 0.63]], 0.022)
-  t.cyl('gold', 0.05, 0.1, 0.32, at(0.72, -0.38, 0.63), 16)
+  t.box('carbon', 1.5, 0.06, 1.5, at(0, 0.26, 0, 0, PI / 4), 0.02)
+  for (let i = 0; i < 4; i++) t.box('gold', 1.53, 0.05, 0.03, at(0, 0.25, 0, 0, PI / 4 + (i * PI) / 2).multiply(at(0, 0, 0.75)), 0.012)
+  t.turn('blue', [[0.46, 0.22], [0.5, 0.22], [0.53, 0], [0.55, -0.2], [0.53, -0.24], [0.47, -0.24], [0.45, 0.2]])
+  t.ring('gold', 0.55, 0.026, at(0, -0.2, 0, PI / 2), 60)
+  t.cyl('gold', 0.075, 0.085, 0.05, at(0, 0.31), 24)
+  t.ball('gold', 0.05, at(0, 0.34), 16)
+  t.tube('gold', [[0, 0.35, 0], [0.3, 0.37, 0.05], [0.7, 0.33, 0.1], [1.0, 0.27, 0.1], [1.06, 0.08, 0.1], [1.06, -0.14, 0.1]], 0.022)
+  t.ball('gold', 0.055, at(1.06, -0.17, 0.1), 14)
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * PI * 2
+    t.cyl('gold', 0.014, 0.012, 0.34, at(1.06 + Math.cos(a) * 0.045, -0.35, 0.1 + Math.sin(a) * 0.045, Math.sin(a) * -0.1, 0, Math.cos(a) * 0.1), 7)
+  }
 }
 export const school: Maker = (t) => {
   t.box('white', 1.9, 0.12, 0.9, at(0, -0.7), 0.02)

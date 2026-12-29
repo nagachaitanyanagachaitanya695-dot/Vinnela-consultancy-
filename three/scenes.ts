@@ -2,8 +2,9 @@ import * as THREE from 'three'
 import { STATES, type P2 } from './data/south-india'
 import { MAP, MAP_KEYS, mapPoint } from './dust'
 import { Thing, at, gloss, light, neon, type Mat, type Matter } from './matter'
+import { beads, mirror, neonRing } from './studio'
 import * as O from './objects'
-import { CORE, STOPS, Z, type V3 } from './views'
+import { CORE, FLOORS, STOPS, Z, type V3 } from './views'
 
 /** What every chapter can read on each frame. */
 export interface Frame {
@@ -127,149 +128,76 @@ const canvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => voi
 
 /* ------------------------------------------------------------------ hero */
 
-/** A turned metal ring, crisp at the edges, lying flat. `w` is its width across, `h` its height. */
-function hoop(t: Thing, mat: Mat, R: number, w: number, h: number, seg = 120) {
-  const b = Math.min(w, h) * 0.24
-  const o = R + w / 2
-  const i = R - w / 2
-  const k = h / 2
-  const p: P2[] = [[o, -k + b], [o, k - b], [o - b, k], [i + b, k], [i, k - b], [i, -k + b], [i + b, -k], [o - b, -k], [o, -k + b]]
-  // One strip per face, so every edge stays sharp and catches its own light.
-  for (let n = 0; n < p.length - 1; n++) t.turn(mat, [p[n], p[n + 1]], undefined, seg)
+/** How far the studio floor lies below the heart of the hero. */
+const DOWN = CORE[1] - FLOORS.hero
+
+/** Upright South India in glossy paint, one colour for each state. */
+const wallMap: O.Maker = (t) => {
+  const paint = ['pink', 'paint', 'orange', 'green', 'lime'] as const
+  MAP_KEYS.forEach((key, i) => t.slab(paint[i], (STATES[key] as P2[]).map(([x, y]) => [x - 3.25, y]), 0.34, at(0, 0, i * 0.05), 0.016))
+  t.cyl('white', 0.13, 0.13, 0.5, at(0.27, -1.12, 0.12, Math.PI / 2), 20)
 }
-/** Marks around a ring, like the hours of a watch. */
-function marks(t: Thing, mat: Mat, n: number, R: number, len: number, w: number, y: number, skip = 0) {
-  for (let i = 0; i < n; i++) {
-    if (skip && i % skip === 0) continue
-    const a = (i / n) * Math.PI * 2
-    t.add(mat, new THREE.BoxGeometry(len, y * 2, w), at(Math.cos(a) * R, 0, Math.sin(a) * R, 0, -a))
+const chalks: O.Maker = (t) => {
+  const stick = (m: Mat, x: number, z: number, ry: number) => {
+    t.cyl(m, 0.15, 0.135, 0.98, at(x, -DOWN + 0.15, z, 0, ry, Math.PI / 2), 28)
   }
+  stick('eraser', -1.62, 1.75, 0.18)
+  stick('green', 1.1, 1.95, -0.85)
+  stick('white', 2.45, 1.05, 0.5)
 }
 
-/** The ball of light in the middle: slow fire under glass. */
-function plasma() {
-  return new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uK: { value: 1 }, uA: light.uRimA, uB: light.uRimB },
-    vertexShader: 'varying vec3 vP, vN, vV; void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: `varying vec3 vP, vN, vV; uniform float uT, uK; uniform vec3 uA, uB;
-      void main(){
-        vec3 q = vP * 3.4;
-        q += .9 * sin(q.yzx * 1.3 + uT * vec3(.7, .9, .6));
-        q += .6 * sin(q.zxy * 2.1 - uT * vec3(1.1, .8, 1.3));
-        float v = abs(sin(q.x) + sin(q.y + uT * .5) + sin(q.z)) * .5;
-        float vein = pow(1. - clamp(v, 0., 1.), 3.);
-        float rim = pow(1. - abs(dot(vN, vV)), 2.);
-        vec3 c = mix(uB, uA, .35) * .06 + uA * uA * (pow(vein, .8) * .55 + vein * 1.1) + vec3(1., .86, .62) * pow(vein, 4.) * 2.2 + uB * uB * rim * 1.5;
-        gl_FragColor = vec4(c * uK, 1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  })
-}
-
-const AHEAD = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))
-
-/** A golden machine of rings around a graduate's cap. Scroll, and the rings line up into a gate to fly through. */
+/** The night studio: a teacher's things in front of a ring of neon. Scroll, and they part so the camera can fly through the ring. */
 export async function hero(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   const root = new THREE.Group()
   root.position.set(...CORE)
   group.add(root)
   const few = k.q < 1
+  const ring = neonRing(2.72, '#ffae2e', '#4f86ff', { few, floor: -DOWN, r: 0.036 })
+  ring.group.position.z = -3.4
+  root.add(ring.group)
+  await k.rest()
 
-  // From the outside in. `ax` is the axis each one tumbles about, `v` how fast.
-  const rings: { g: THREE.Group; v: number; ax: THREE.Vector3; tilt: THREE.Quaternion; w: number; z: number; r: number }[] = []
-  const SPIN = 2
-  const add = (t: Thing, v: number, ax: V3, tilt: V3, z: number, r: number) => {
-    const g = t.build(k.m)
+  // Resting place, turn, size; `away` is the way out when the camera comes through; `sky` floats, the rest stands.
+  interface Piece { g: THREE.Group; p: V3; r: V3; s: number; away: V3; from: V3; sky: number }
+  const set: Piece[] = []
+  const put = async (mk: O.Maker, p: V3, r: V3, s: number, away: V3, from: V3, sky = 0) => {
+    const g = O.make(k.m, mk, k.q)
+    if (!few || mk !== wallMap) mirror(k.m, g)
     root.add(g)
-    rings.push({ g, v, ax: new THREE.Vector3(...ax).normalize(), tilt: new THREE.Quaternion().setFromEuler(new THREE.Euler(...tilt)), w: 0, z, r })
+    set.push({ g, p, r, s, away, from, sky })
+    await k.rest()
   }
-  const orbit = new Thing(1)
-  hoop(orbit, 'gold', 2.92, 0.07, 0.07, few ? 84 : 150)
-  hoop(orbit, 'glowBlue', 2.83, 0.018, 0.03, few ? 84 : 150)
-  marks(orbit, 'gold', few ? 36 : 72, 2.77, 0.09, 0.018, 0.018)
-  add(orbit, 0.16, [0, 1, 0], [0.3, 0, -0.24], 4.2, 2.92)
-  await k.rest()
-
-  // The wheel of scripts: six alphabets of South India's classrooms, cut in gold.
-  const wheel = new Thing(few ? 0.6 : 1)
-  hoop(wheel, 'ink', 2.14, 0.5, 0.075, few ? 120 : 130)
-  hoop(wheel, 'gold', 2.41, 0.05, 0.13, few ? 120 : 150)
-  hoop(wheel, 'gold', 1.87, 0.05, 0.13, few ? 110 : 130)
-  marks(wheel, 'glowGold', few ? 48 : 96, 2.335, 0.055, 0.016, 0.042, 4)
-  await k.rest()
-  const script = ['te', 'A', 'hi', 'kn', 'pi', 'ta', 'ml'] as const
-  const turns = few ? 7 : 14
-  for (let i = 0; i < turns; i++) {
-    const a = (i / turns) * Math.PI * 2
-    wheel.glyph('gold', script[i % 7], few ? 0.42 : 0.32, 0.11, new THREE.Matrix4().makeRotationY(-a).multiply(at(2.09, 0, 0, -Math.PI / 2, 0, -Math.PI / 2)))
-    if (i % 3 === 2) await k.rest()
-  }
-  add(wheel, 0.2, [0, 1, 0], [1.12, 0, 0.2], 1.5, 2.14)
-  await k.rest()
-
-  const blue = new Thing(1)
-  hoop(blue, 'blue', 1.62, 0.09, 0.2, few ? 72 : 120)
-  hoop(blue, 'glowBlue', 1.62, 0.1, 0.025, few ? 72 : 120)
-  for (let i = 0; i < 4; i++) blue.ball('gold', 0.095, at(Math.cos((i * Math.PI) / 2) * 1.62, 0, Math.sin((i * Math.PI) / 2) * 1.62), few ? 12 : 20)
-  add(blue, -0.55, [1, 0.35, 0], [0.2, 0, 1.25], -1.2, 1.62)
-  const inner = new Thing(1)
-  hoop(inner, 'gold', 1.32, 0.06, 0.16, few ? 64 : 110)
-  marks(inner, 'glowGold', few ? 18 : 36, 1.32, 0.075, 0.022, 0.03)
-  add(inner, 0.8, [0.3, 1, 0.6], [1.35, 0, -0.5], -3.9, 1.32)
-  await k.rest()
-
-  const heart = new THREE.Mesh(new THREE.SphereGeometry(0.62, few ? 28 : 44, few ? 20 : 32), plasma())
-  heart.position.y = -0.36
-  root.add(heart)
-  const warm = k.m.aura('#ffb63a', 5.2, 0.5)
-  warm.position.y = -0.2
-  root.add(warm)
-  const far = k.m.aura('#2f59ff', 17, 0.5)
-  far.position.set(3.4, 2, -7)
-  const far2 = k.m.aura('#8a3bff', 13, 0.28)
-  far2.position.set(-7, -1, -8)
-  group.add(far, far2)
-  const cap = O.make(k.m, O.cap, k.q)
-  root.add(cap)
+  await put(O.cap, [0.12, 0.72, 0.5], [0.5, 0.02, -0.1], 1.42, [0.6, 5.5, 1], [0, 7, 2], 1)
+  await put(O.pencil, [-1.6, 0.34, -0.35], [0.1, 0.3, 0.42], 1.76, [-6, 1, 0], [-9, 5, 0], 0.7)
+  await put(O.globe, [-0.42, -DOWN + 1.02, 1.0], [0, 0.4, 0], 0.95, [-3.4, -1.4, 2.4], [-4, 5, 5])
+  await put(O.calculator, [1.6, -DOWN + 1.2, 0.15], [0.02, -0.38, 0], 1.34, [6, -0.6, 0.6], [8, 3, 2])
+  await put(wallMap, [1.95, 1.5, -2.5], [0, -0.3, -0.05], 0.62, [6.5, 2.4, -1], [9, 1, -4], 0.4)
+  await put(chalks, [0, 0, 0], [0, 0, 0], 1, [0, -1.6, 5], [0, 4, 0])
+  const air = beads(k.m, few ? 42 : 96, few, (_, r) => {
+    const a = r() * 6.283
+    const d = 1.7 + r() * 1.9
+    return [Math.cos(a) * d * 1.12, Math.max(-DOWN + 0.35, Math.sin(a) * d * 0.95 + 0.25), (r() - 0.55) * 4, 0.028 + r() ** 3 * 0.12]
+  })
+  root.add(air)
+  const wash = k.m.aura('#2f59ff', 11, 0.16)
+  wash.position.set(-2.4, 0.4, -6)
+  const wash2 = k.m.aura('#ffab3a', 8, 0.2)
+  wash2.position.set(2.6, -0.6, -4.4)
+  // Large soft sprites cost phones the most, and the dark wall already carries this light.
+  if (!few) root.add(wash, wash2)
   // A ring of light that leaves the middle on every tap.
   const shock = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, few ? 64 : 110), neon('#ffd58a', 1.6, { add: true }))
   shock.visible = false
+  shock.position.z = -1
   root.add(shock)
-  await k.rest()
-
-  // The subjects ride around on the outer ring.
-  const cast: [O.Maker, number][] = [
-    [O.glyph('A', 'gold'), 0.46],
-    [O.globe, 0.5],
-    [O.glyph('te', 'pink'), 0.46],
-    [O.atom, 0.52],
-    [O.pencil, 0.52],
-    [O.flask, 0.48],
-    [O.glyph('hi', 'sky'), 0.44],
-    [O.molecule, 0.46],
-  ]
-  const riders: { g: THREE.Group; a: number; z: number }[] = []
-  for (const [i, [mk, z]] of cast.entries()) {
-    const g = O.make(k.m, mk, k.q)
-    root.add(g)
-    riders.push({ g, a: (i / cast.length) * Math.PI * 2, z })
-    await k.rest()
-  }
-
   const hit = new THREE.Mesh(new THREE.SphereGeometry(2.5, 12, 8), new THREE.MeshBasicMaterial({ visible: false }))
   hit.userData.id = 'core'
   root.add(hit)
-  const turn = new THREE.Quaternion()
-  const own = new THREE.Quaternion()
-  const rail = new THREE.Quaternion()
-  const yawQ = new THREE.Quaternion()
-  const UP = new THREE.Vector3(0, 1, 0)
-  const lean = new THREE.Euler()
-  let yaw = 0
+  await k.rest()
+
   let swing = 0
-  let ride = 0
+  let spin = 0
   let wave = 1
   let was = 0
   return {
@@ -278,66 +206,40 @@ export async function hero(k: Kit): Promise<Chapter> {
     to: 1.62,
     hot: [hit],
     tick(f) {
-      // 0 while tumbling, 1 when every ring faces the reader and the gate is open.
-      const gate = smooth((f.s - 1.03) / 0.17)
-      const gone = smooth((f.s - 1.06) / 0.15)
-      yaw += f.drag + f.dt * 0.05
-      // A drag swings the big wheel around; let go and it finds its way back to a full turn.
-      swing += f.drag
-      const home = Math.round(swing / Math.PI) * Math.PI
-      if (Math.abs(f.drag) < 0.002) swing += (home - swing) * (1 - Math.exp(-f.dt * 1.6))
-      yawQ.setFromAxisAngle(UP, yaw + f.px * 0.25)
-      root.position.set(CORE[0], CORE[1] + Math.sin(f.t * 0.7) * 0.06 * (1 - gate), CORE[2])
-      rings.forEach((r, i) => {
-        // Each ring is flung in from far away, spinning, and settles into place.
-        const e = back((f.open - 0.12 - i * 0.09) * 1.75)
-        const late = 1 - clamp((f.open - 0.12 - i * 0.09) * 1.5)
-        r.w += f.dt * r.v * (1 + f.pulse * 7 + late * 9)
-        own.setFromAxisAngle(r.ax, r.w)
-        // The two big ones keep facing the reader and turn like dials; the small ones tumble inside.
-        if (i < SPIN) {
-          lean.set(0.1 * Math.sin(f.t * 0.5 + i) - f.py * 0.2, i ? Math.sin(f.t * 0.42) * 0.55 + f.px * 0.5 + swing : f.px * 0.12, 0.08 * Math.sin(f.t * 0.37 + i))
-          turn.setFromEuler(lean).multiply(r.tilt).multiply(own)
-        } else turn.copy(yawQ).multiply(own).multiply(r.tilt)
-        if (gate > 0) {
-          own.setFromAxisAngle(UP, f.t * r.v * 0.7 + f.s * (i % 2 ? -5 : 5))
-          turn.slerp(own.premultiply(AHEAD), gate)
-        }
-        r.g.quaternion.copy(turn)
-        r.g.position.set(0, 0, r.z * gate - late * 7)
-        r.g.scale.setScalar(Math.max(0.0001, e * (1 + (2.6 / r.r - 1) * gate)))
+      // 0 while the things stand together, 1 when the way through the ring is free.
+      const gone = smooth((f.s - 1.015) / 0.15)
+      swing = clamp(swing + f.drag * 1.3, -0.95, 0.95) * Math.exp(-f.dt * 1.3)
+      spin = (spin + f.drag * 3 + f.dt * f.pulse * 9) * Math.exp(-f.dt * 0.9)
+      root.rotation.y = (swing + f.px * 0.13 + Math.sin(f.t * 0.23) * 0.05) * (1 - gone)
+      set.forEach((q, i) => {
+        // Everything is flung in from outside, one after the other.
+        const e = back((f.open - 0.1 - i * 0.075) * 1.9)
+        const late = 1 - clamp((f.open - 0.1 - i * 0.075) * 1.75)
+        const far = late * late
+        const hop = q.sky ? f.pulse * 0.3 : Math.abs(Math.sin(f.pulse * 3.1)) * 0.34
+        const air = q.sky * Math.sin(f.t * (0.8 + i * 0.13) + i * 1.7)
+        q.g.position.set(q.p[0] + q.away[0] * gone + q.from[0] * far, q.p[1] + q.away[1] * gone + q.from[1] * far + air * 0.09 + hop, q.p[2] + q.away[2] * gone + q.from[2] * far)
+        q.g.rotation.set(q.r[0] + air * 0.05 - q.sky * f.py * 0.16, q.r[1] + q.sky * (Math.sin(f.t * 0.45 + i) * 0.16 + f.px * 0.25), q.r[2] + q.sky * Math.sin(f.t * 0.6 + i) * 0.045)
+        if (i === 0) q.g.rotation.y += spin + far * 7
+        if (i === 1) q.g.rotateY(f.t * 0.35 + spin)
+        if (i === 2) q.g.rotation.y += f.t * 0.3 + spin * 1.6 + far * 5
+        if (i === 3) q.g.rotation.y += Math.sin(f.t * 0.4) * 0.1 + spin * 0.12
+        q.g.scale.setScalar(Math.max(0.0001, q.s * Math.min(1.12, e)))
       })
-      ride += f.dt * (0.16 + f.pulse * 1.6) + f.drag * 0.8
-      const o = rings[0]
-      own.setFromAxisAngle(UP, -o.w)
-      rail.copy(o.g.quaternion)
-      if (gate <= 0) rail.multiply(own)
-      riders.forEach(({ g, a, z }, i) => {
-        const e = back((f.open - 0.34 - i * 0.045) * 2.1)
-        const w = a + ride
-        g.position.set(Math.cos(w) * 2.92, 0, Math.sin(w) * 2.92).applyQuaternion(rail).multiplyScalar(o.g.scale.x * (0.3 + 0.7 * e))
-        g.position.z += o.g.position.z
-        g.rotation.set(Math.sin(f.t * 0.5 + i) * 0.22, Math.sin(f.t * 0.45 + i * 2.1) * 0.7 + f.px * 0.3, Math.sin(f.t * 0.6 + i * 1.3) * 0.16)
-        g.scale.setScalar(Math.max(0.0001, z * e * (1 - gone * 0.35)))
-      })
-      const beat = 0.94 + 0.06 * Math.sin(f.t * 2.3)
-      const on = smooth((f.open - 0.1) * 2)
-      const fire = heart.material as THREE.ShaderMaterial
-      fire.uniforms.uT.value = f.t
-      fire.uniforms.uK.value = beat + f.pulse * 0.9
-      heart.scale.setScalar(Math.max(0.0001, on * (1 + f.pulse * 0.16) * (1 - gone)))
-      warm.material.opacity = (0.26 * beat + f.pulse * 0.4 + gone * 0.2) * on * (1 - smooth((f.s - 1.2) / 0.1))
-      warm.scale.setScalar(5.2 + f.pulse * 2.5 + gone * 5)
-      lamp.at(root, 0, 0.1, 0.5, '#ffc15a', 3.4 * on * beat * (1 - gone) + f.pulse * 1.5)
-      // The cap spins above the light, and leads the way when the gate opens.
-      const e = back((f.open - 0.4) * 1.8)
-      cap.position.set(0, 0.56 + Math.sin(f.t * 1.1) * 0.06 + f.pulse * 0.22, -gone * 16)
-      cap.rotation.set(0.34 + Math.sin(f.t * 0.8) * 0.06 - f.py * 0.14, yaw * 0.6 + f.t * 0.3 + f.pulse * 2.4 + gone * 9, Math.sin(f.t * 0.7) * 0.08)
-      cap.scale.setScalar(Math.max(0.0001, 1.12 * e * (1 - gone)))
+      const on = smooth((f.open - 0.05) * 2.2)
+      // The neon stutters once as it is switched on.
+      const tubeOn = on * (f.open < 0.34 && f.open > 0.24 ? 0.35 + 0.65 * Math.abs(Math.sin(f.open * 190)) : 1)
+      ring.set(tubeOn * (0.94 + 0.06 * Math.sin(f.t * 1.9)) + f.pulse * 0.35)
+      ring.group.scale.setScalar(0.4 + 0.6 * back(f.open * 1.8) + f.pulse * 0.05 + gone * 0.12)
+      ;(wash.material as THREE.SpriteMaterial).opacity = 0.16 * on * (1 - gone)
+      ;(wash2.material as THREE.SpriteMaterial).opacity = 0.2 * on * (1 - gone)
+      air.scale.setScalar(Math.max(0.0001, back((f.open - 0.35) * 1.8) * (1 + gone * 1.5 + f.pulse * 0.16)))
+      air.rotation.z = Math.sin(f.t * 0.12) * 0.12 + f.pulse * 0.1
+      lamp.at(root, 2.9, 1.5, 2.6, '#ffb04a', 1.5 * on * (1 - gone) + f.pulse)
       if (f.pulse > was + 0.3) wave = 0
       was = f.pulse
       wave = Math.min(1, wave + f.dt * 1.25)
-      shock.visible = wave < 1 && gate < 0.5
+      shock.visible = wave < 1 && gone < 0.5
       if (shock.visible) {
         shock.scale.setScalar(0.7 + (1 - (1 - wave) ** 3) * 3.6)
         ;(shock.material as THREE.ShaderMaterial).uniforms.uO.value = (1 - wave) ** 2 * 0.9
@@ -375,7 +277,7 @@ export async function map(k: Kit): Promise<Chapter> {
     const g = new THREE.ExtrudeGeometry(sh, { depth: H, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.02, bevelSegments: 1 })
     g.rotateX(-Math.PI / 2)
     const col = new THREE.Color(REGION_COLORS[i])
-    const cap = gloss({ color: '#0d1a3f', metal: 0.5, rough: 0.34, env: 0.8 })
+    const cap = gloss({ color: col.clone().lerp(new THREE.Color('#0d1a3f'), 0.3), metal: 0.25, rough: 0.2, env: 0.95 })
     const rim = neon(col, 0.9)
     const m = new THREE.Mesh(g, [cap, rim])
     m.userData.id = i
@@ -384,7 +286,13 @@ export async function map(k: Kit): Promise<Chapter> {
     group.add(m)
     return { m, cap, rim, col, up: 0 }
   })
-  const under = k.m.aura('#1f7bff', 24, 0.42)
+  const drops = beads(k.m, k.q < 1 ? 26 : 60, k.q < 1, (_, r) => {
+    const a = r() * 6.283
+    const d = 7.6 + r() * 5
+    return [Math.cos(a) * d, FLOORS.states + 0.5 + r() * 3.4, Math.sin(a) * d - 1, 0.05 + r() ** 3 * 0.24]
+  })
+  group.add(drops)
+  const under = k.m.aura('#1f7bff', 24, 0.3)
   under.position.set(0, -3, -1)
   group.add(under)
 
@@ -474,21 +382,32 @@ export async function subjects(k: Kit): Promise<Chapter> {
     m.frustumCulled = false
     group.add(m)
   }
-  const things: { g: THREE.Group; hit: THREE.Mesh; big: number }[] = []
+  const few = k.q < 1
+  const hoop = neonRing(6.1, '#ff5c9d', '#6f7bff', { few, floor: FLOORS.subjects - 2.1, r: 0.05, k: 0.85 })
+  hoop.group.position.set(0, 2.1, -4.5)
+  group.add(hoop.group)
+  group.add(
+    beads(k.m, few ? 34 : 90, few, (_, r) => {
+      const a = r() * 6.283
+      const d = 3 + r() * 9
+      return [Math.cos(a) * d, FLOORS.subjects + 0.4 + r() * 6, Math.sin(a) * d - 4, 0.04 + r() ** 3 * 0.2]
+    }),
+  )
+  const things: { g: THREE.Group; hit: THREE.Mesh; big: number; twin: THREE.Mesh[] }[] = []
   for (const [i, mk] of O.SUBJECT_OBJECTS.entries()) {
     const g = O.make(k.m, mk, k.q)
     const hit = new THREE.Mesh(new THREE.SphereGeometry(1.05, 8, 6), new THREE.MeshBasicMaterial({ visible: false }))
     hit.userData.id = i
     g.add(hit)
     group.add(g)
-    things.push({ g, hit, big: 0 })
+    things.push({ g, hit, big: 0, twin: mirror(k.m, g) })
     await k.rest()
   }
   const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 0.9, 3.4, 40, 1, true), shaft('#b98bff', 0.55))
   cone.position.set(0, 0.35, RING)
-  const glow = k.m.aura('#7a3bff', 20, 0.62)
+  const glow = k.m.aura('#5a3bff', 20, 0.4)
   glow.position.set(0, 1.5, -6)
-  const glow2 = k.m.aura('#ff3d8b', 12, 0.34)
+  const glow2 = k.m.aura('#ff3d8b', 12, 0.2)
   glow2.position.set(7, -1, -2)
   group.add(cone, glow, glow2)
   const m4 = new THREE.Matrix4()
@@ -511,7 +430,8 @@ export async function subjects(k: Kit): Promise<Chapter> {
         const R = RING * (0.35 + 0.65 * near)
         const x = Math.sin(a) * R
         const z = Math.cos(a) * R
-        g.visible = Math.abs(d) < (k.q < 1 ? 3.2 : 6.5)
+        g.visible = Math.abs(d) < (few ? 3.2 : 6.5)
+        for (const w of T.twin) w.visible = Math.abs(d) < (few ? 1.5 : 4.5)
         const s = (0.74 + T.big * 0.42) * near
         g.position.set(x, 0.1 + T.big * 0.22 + Math.sin(f.t * 1.1 + i) * 0.06, z)
         g.rotation.y = a * 0.6 + Math.sin(f.t * 0.5 + i) * 0.45 + T.big * (Math.sin(f.t * 0.7) * 0.35 + f.px * 0.5) + f.pulse * 3 * T.big
@@ -640,7 +560,9 @@ export async function room(k: Kit): Promise<Chapter> {
   fr.slab('gold', [[-1.5, 0], [1.5, 0], [0, 0.72]], 0.2, at(0, H + 0.78, 0), 0.03)
   fr.box('ink', W * 2 + 1.9, 0.16, 1.3, at(0, -0.08, 0.3), 0.03)
   fr.box('ink', W * 2 + 2.7, 0.16, 2.1, at(0, -0.24, 0.6), 0.03)
-  door.add(fr.build(k.m))
+  const frame = fr.build(k.m)
+  mirror(k.m, frame)
+  door.add(frame)
   const leaf = (s: 1 | -1) => {
     const t = new Thing(k.q)
     t.box('wood', W, H, 0.12, at((-s * W) / 2, H / 2, 0), 0.02)
@@ -651,6 +573,7 @@ export async function room(k: Kit): Promise<Chapter> {
     t.tube('gold', [[-s * (W - 0.16), 2.0, 0.1], [-s * (W - 0.16), 2.05, 0.26], [-s * (W - 0.16), 2.75, 0.26], [-s * (W - 0.16), 2.8, 0.1]], 0.035)
     const g = t.build(k.m)
     g.position.x = s * W
+    mirror(k.m, g)
     door.add(g)
     return g
   }
@@ -672,7 +595,7 @@ export async function room(k: Kit): Promise<Chapter> {
   const rays = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1), new THREE.ShaderMaterial({
     uniforms: { uO: { value: 1 } },
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `varying vec2 vU; uniform float uO; void main(){ float w = mix(.17, .5, 1.-vU.y); float a = smoothstep(w, w*.45, abs(vU.x-.5)) * pow(vU.y, 1.3); gl_FragColor = vec4(vec3(1.,.62,.24) * a * uO, 1.);
+    fragmentShader: `varying vec2 vU; uniform float uO; void main(){ float w = mix(.17, .5, 1.-vU.y); float a = smoothstep(w, w*.45, abs(vU.x-.5)) * pow(vU.y, 3.); gl_FragColor = vec4(vec3(1.,.62,.24) * a * uO, 1.);
       #include <colorspace_fragment>
     }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -799,7 +722,7 @@ export async function room(k: Kit): Promise<Chapter> {
       const b = (0.55 + e * 0.6) * (0.3 + near * 0.7)
       ;(glare.material as THREE.ShaderMaterial).uniforms.uO.value = 1 - smooth((f.s - 4.25) / 0.35)
       ;(rays.material as THREE.ShaderMaterial).uniforms.uO.value = b * (1 - thru)
-      ;(halo.material as THREE.SpriteMaterial).opacity = b * 0.62 * (1 - thru)
+      ;(halo.material as THREE.SpriteMaterial).opacity = b * 0.24 * (1 - thru)
       lamp.at(door, 0, 2.4, 3.2, '#ffb25a', 5 * b * (1 - thru))
       cls.visible = f.s > 4.12
       globe.rotation.y = f.t * 0.4
@@ -822,6 +745,7 @@ export async function process(k: Kit): Promise<Chapter> {
   const stops: { g: THREE.Group; cone: THREE.Mesh; on: number; p: THREE.Vector3 }[] = []
   for (const [i, mk] of [O.school, O.board, O.letter, O.tick, O.cap].entries()) {
     const g = O.make(k.m, mk, k.q)
+    mirror(k.m, g)
     const [x, y, z] = STOPS[i]
     pads[i].position.set(x, y - 0.95, z)
     const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 0.96, 3.2, 36, 1, true), shaft(cols[i], 0.6))
@@ -832,12 +756,19 @@ export async function process(k: Kit): Promise<Chapter> {
     stops.push({ g, cone, on: 0, p: new THREE.Vector3(x, y, z) })
     await k.rest()
   }
+  const few = k.q < 1
+  const arch = neonRing(5.2, '#4df0c0', '#4f86ff', { few, floor: FLOORS.process - 1.7, r: 0.045, k: 0.7 })
+  arch.group.position.set(0, 1.7, -8)
+  group.add(arch.group)
+  group.add(beads(k.m, few ? 44 : 100, few, (_, r) => [(r() - 0.5) * 27, FLOORS.process + 0.35 + r() * 5.4, -1.8 - r() * 6, 0.035 + r() ** 3 * 0.18]))
   return {
     group,
     from: 5.1,
     to: 6.85,
     tick(f) {
       mat.uniforms.uT.value = f.t
+      // The arch walks along with the reader.
+      arch.group.position.x = -9 + f.walk * 4.5
       mat.uniforms.uTo.value = 0.02 + (f.walk / 4) * 0.98
       stops.forEach((s, i) => {
         s.on = damp(s.on, f.walk > i - 0.45 ? 1 : 0, 6, f.dt)
@@ -861,16 +792,22 @@ export async function desk(k: Kit): Promise<Chapter> {
     [O.letter, [-5, 2.7, -2], 0.8],
     [O.pencil, [6.2, 2.3, -1], 1],
     [O.cap, [6, -2.3, 0], 0.8],
-    [O.school, [-5.6, -2.9, 0], 0.85],
+    [O.school, [-5.6, -2.7, 0], 0.85],
   ]
   const things = cast.map(([mk, p, s], i) => {
     const g = O.make(k.m, mk, k.q)
     g.position.set(...p)
     g.scale.setScalar(s)
+    mirror(k.m, g)
     group.add(g)
     return { g, p, i }
   })
-  const a = k.m.aura('#3b5bff', 22, 0.55)
+  const few = k.q < 1
+  const hoop = neonRing(5.4, '#ffae2e', '#4f86ff', { few, floor: FLOORS.register, r: 0.045, k: 0.6 })
+  hoop.group.position.z = -5
+  group.add(hoop.group)
+  group.add(beads(k.m, few ? 34 : 80, few, (_, r) => [(r() - 0.5) * 19, FLOORS.register + 0.5 + r() * 8, -4.5 + r() * 5, 0.05 + r() ** 3 * 0.2]))
+  const a = k.m.aura('#3b5bff', 22, 0.34)
   a.position.set(0, -1, -8)
   group.add(a)
   return {
@@ -920,7 +857,21 @@ export async function world(k: Kit): Promise<Chapter> {
     spin.add(g)
     return g
   })
-  const a = k.m.aura('#1fb7ff', 17, 0.5)
+  const few = k.q < 1
+  const hoop = neonRing(4.7, '#ffae2e', '#4fe3ff', { few, floor: FLOORS.about, r: 0.04, k: 0.8 })
+  hoop.group.position.z = -3.6
+  const small = neonRing(1.95, '#37e08a', '#ffc24d', { few, r: 0.022, k: 0.9 })
+  small.group.position.set(15.1, 0.1, 5.2)
+  group.add(hoop.group, small.group)
+  group.add(
+    beads(k.m, few ? 40 : 90, few, (i, r) => {
+      const a = r() * 6.283
+      if (i % 3 === 0) return [15 + Math.cos(a) * (1.5 + r() * 1.7), 0.1 + Math.sin(a) * (1.3 + r()), 5.6 + r() * 1.4, 0.02 + r() ** 3 * 0.08]
+      const d = 4 + r() * 2.4
+      return [Math.cos(a) * d, Math.sin(a) * d * 0.86, -2.4 + r() * 3, 0.04 + r() ** 3 * 0.17]
+    }),
+  )
+  const a = k.m.aura('#1fb7ff', 17, 0.34)
   a.position.set(0, 0, -4)
   group.add(a)
 
@@ -997,7 +948,16 @@ export async function end(k: Kit): Promise<Chapter> {
   group.position.set(0, 3.45, Z.end)
   const v = O.make(k.m, O.mark, k.q)
   v.scale.setScalar(1.45)
-  const rings = [1.95, 2.3, 2.6].map((r, i) => new THREE.Mesh(new THREE.TorusGeometry(r, 0.016 - i * 0.004, 6, k.q < 1 ? 72 : 120), k.m.of(i === 1 ? 'glowBlue' : 'glowGold')))
+  const few = k.q < 1
+  const hoop = neonRing(2.45, '#ffae2e', '#4f86ff', { few, r: 0.034 })
+  hoop.group.position.z = -1.4
+  group.add(hoop.group)
+  group.add(beads(k.m, few ? 28 : 64, few, (_, r) => {
+    const a = r() * 6.283
+    const d = 2 + r() * 3.4
+    return [Math.cos(a) * d * 1.3, Math.sin(a) * d * 0.62, -2 + r() * 2.4, 0.03 + r() ** 3 * 0.12]
+  }))
+  const rings = [1.95, 2.3].map((r, i) => new THREE.Mesh(new THREE.TorusGeometry(r, 0.016 - i * 0.004, 6, k.q < 1 ? 72 : 120), k.m.of(i === 1 ? 'glowBlue' : 'glowGold')))
   const glow = k.m.aura('#ffb63a', 9, 0.42)
   glow.position.z = -1.5
   group.add(glow, v, ...rings)
@@ -1009,6 +969,7 @@ export async function end(k: Kit): Promise<Chapter> {
       const e = back((f.s - 9.35) * 1.7)
       v.rotation.set(0.06 - f.py * 0.25, (v.rotation.y + f.dt * f.pulse * 9 + f.drag) * Math.exp(-f.dt * 0.7) + Math.cos(f.t * 0.6) * 0.42 * (1 - Math.exp(-f.dt * 0.7)), 0)
       v.scale.setScalar(Math.max(0.0001, 1.45 * e))
+      hoop.set(clamp(e) * (0.92 + 0.08 * Math.sin(f.t * 1.7)) + f.pulse * 0.3)
       rings.forEach((r, i) => {
         r.rotation.set(1.25 + i * 0.3 + Math.sin(f.t * 0.4 + i) * 0.16, f.t * (0.2 + i * 0.1) * (i % 2 ? -1 : 1), 0)
         r.scale.setScalar(Math.max(0.0001, e * (0.86 + f.pulse * 0.2)))

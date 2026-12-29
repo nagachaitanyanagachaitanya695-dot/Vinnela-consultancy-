@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLYPHS } from './data/glyphs'
 
-export type Mat = 'gold' | 'chrome' | 'blue' | 'sky' | 'white' | 'ink' | 'red' | 'green' | 'wood' | 'pink' | 'glass' | 'amber' | 'glowBlue' | 'glowGold' | 'glowPink' | 'glowMint' | 'glowWhite'
+export type Mat = 'gold' | 'chrome' | 'blue' | 'sky' | 'white' | 'ink' | 'red' | 'green' | 'wood' | 'pink' | 'glass' | 'amber' | 'glowBlue' | 'glowGold' | 'glowPink' | 'glowMint' | 'glowWhite' | 'paint' | 'orange' | 'lime' | 'cedar' | 'rubber' | 'eraser' | 'carbon'
 
 /** Values every solid thing reads. One object, so a change here reaches all of them. */
 export const light = {
@@ -16,6 +16,9 @@ export const light = {
   uRimB: { value: new THREE.Color('#5b9bff') },
   uLampP: { value: new THREE.Vector3() },
   uLampC: { value: new THREE.Color(0, 0, 0) },
+  /** Height of the studio floor that mirrors what stands on it. */
+  uFloor: { value: -99 },
+  uT: { value: 0 },
 }
 
 /** Dark studio with long softboxes: gives metal and gloss their bright edges. */
@@ -53,17 +56,19 @@ attribute vec4 aC;
 attribute vec2 aS;
 uniform vec3 uC;
 uniform vec3 uS;
-uniform float uVert;
+uniform float uVert, uFloor, uT, uBob;
 uniform mat3 uUv;
-varying vec3 vN, vP, vC;
+varying vec3 vN, vP, vC, vO;
 varying vec3 vS;
 varying vec2 vU;
 void main() {
   vec4 p = vec4(position, 1.);
   vec3 n = normal;
+  vO = position;
   #ifdef USE_INSTANCING
     p = instanceMatrix * p;
     n = mat3(instanceMatrix) * n;
+    p.y += uBob * sin(uT * .7 + instanceMatrix[3].x * 2.3 + instanceMatrix[3].z);
   #endif
   p = modelMatrix * p;
   vP = p.xyz;
@@ -71,6 +76,9 @@ void main() {
   vU = (uUv * vec3(uv, 1.)).xy;
   vC = mix(uC, aC.rgb * aC.rgb, uVert);
   vS = mix(uS, vec3(aC.a, aS), uVert);
+  #ifdef MIRROR
+    p.y = 2. * uFloor - p.y;
+  #endif
   gl_Position = projectionMatrix * viewMatrix * p;
 }`
 
@@ -80,12 +88,17 @@ uniform samplerCube uEnv;
 uniform sampler2D uMap;
 uniform vec3 uFogC, uKeyC, uFillC, uRimA, uRimB, uLampP, uLampC, uGlow;
 uniform vec2 uFog;
-uniform float uO, uTwo, uEnvK, uLit;
-varying vec3 vN, vP, vC;
+uniform float uO, uTwo, uEnvK, uLit, uFloor;
+varying vec3 vN, vP, vC, vO;
 varying vec3 vS;
 varying vec2 vU;
 void main() {
-  vec3 toEye = cameraPosition - vP;
+  vec3 eye = cameraPosition;
+  #ifdef MIRROR
+    if (vP.y < uFloor) discard;
+    eye.y = 2. * uFloor - eye.y;
+  #endif
+  vec3 toEye = eye - vP;
   float far = length(toEye);
   vec3 V = toEye / far;
   vec3 N = normalize(vN);
@@ -95,6 +108,15 @@ void main() {
   vec3 base = vC * texture2D(uMap, vU).rgb;
   float metal = vS.x;
   float rough = vS.y;
+  // Carbon fibre: a woven twill under clear lacquer. It melts into a plain dark tone when far away.
+  vec2 wq = vec2(vO.x + vO.y + vO.z, vO.x - vO.y - vO.z) * 15.;
+  float ww = max(fwidth(wq.x), fwidth(wq.y));
+  float weave = step(.01, vS.z) * step(vS.z, .03) * (1. - smoothstep(.35, .9, ww));
+  vec2 wf = fract(wq);
+  float over = step(mod(floor(wq.x) - floor(wq.y), 4.), 1.5);
+  float strand = mix(wf.y, wf.x, over);
+  base *= 1. + weave * (mix(-.6, .7, over) + .5 * sin(strand * 3.1416) - .3);
+  N = normalize(N + weave * (strand - .5) * mix(vec3(0., .1, .5), vec3(.5, .1, 0.), over));
   float inv = 1. - nv;
   float inv2 = inv * inv;
   vec3 f0 = mix(vec3(.045), base, metal);
@@ -113,6 +135,9 @@ void main() {
   c += mix(uRimB, uRimA, smoothstep(-.4, .4, N.x)) * inv2 * inv2 * .8 * (1. - rough * .8) * uLit;
   c = mix(c, base * 2.1, vS.z) + uGlow;
   c = mix(c, uFogC, smoothstep(uFog.x, uFog.y, far));
+  #ifdef MIRROR
+    c = mix(c, uFogC, smoothstep(.2, 4.6, vP.y - uFloor));
+  #endif
   gl_FragColor = vec4(c, clamp(uO + (1. - uO) * inv2 * .8, 0., 1.));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -136,11 +161,16 @@ export interface Gloss {
   two?: boolean
   /** How much of the studio light reaches it. */
   lit?: number
+  /** How far instances float up and down. */
+  bob?: number
+  /** Drawn upside down below the studio floor, lit as the real one. */
+  mirror?: boolean
 }
 export function gloss(o: Gloss = {}) {
   const glass = o.opacity !== undefined && o.opacity < 1
   if (o.map) o.map.updateMatrix()
   return new THREE.ShaderMaterial({
+    defines: o.mirror ? { MIRROR: 1 } : {},
     vertexShader: glossV,
     fragmentShader: glossF,
     uniforms: {
@@ -154,11 +184,12 @@ export function gloss(o: Gloss = {}) {
       uTwo: { value: o.two ? 1 : 0 },
       uEnvK: { value: o.env ?? 1.15 },
       uLit: { value: o.lit ?? 1 },
+      uBob: { value: o.bob ?? 0 },
       uGlow: { value: new THREE.Color(0, 0, 0) },
     },
     transparent: glass,
     depthWrite: !glass,
-    side: o.two || glass ? THREE.DoubleSide : THREE.FrontSide,
+    side: o.mirror ? THREE.BackSide : o.two || glass ? THREE.DoubleSide : THREE.FrontSide,
   })
 }
 
@@ -207,12 +238,22 @@ const FINISH: Record<Mat, [string, number, number, number]> = {
   glowPink: ['#ff5c9d', 0, 1, 1],
   glowMint: ['#4df0c0', 0, 1, 1],
   glowWhite: ['#ffffff', 0, 1, 1],
+  paint: ['#ffa012', 0, 0.16, 0],
+  orange: ['#ff4a14', 0, 0.2, 0],
+  lime: ['#8fd62f', 0, 0.2, 0],
+  cedar: ['#e0a468', 0, 0.55, 0],
+  rubber: ['#161b2a', 0, 0.62, 0],
+  eraser: ['#ff4670', 0, 0.5, 0],
+  // The last number marks the weave.
+  carbon: ['#10131f', 0.35, 0.18, 0.02],
 }
 
 export class Matter {
   halo: THREE.CanvasTexture
   /** Reads its look from the geometry, so one mesh can hold every solid part of an object. */
   solid = gloss({ vert: true })
+  mirror = gloss({ vert: true, mirror: true })
+  bead = gloss({ vert: true, bob: 0.09 })
   clear = gloss({ vert: true, opacity: 0.22, env: 2.2 })
   amber = gloss({ vert: true, opacity: 0.8 })
   constructor() {
