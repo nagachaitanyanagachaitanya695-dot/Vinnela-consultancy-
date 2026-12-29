@@ -1,16 +1,16 @@
 import * as THREE from 'three'
 import { STATES, type P2 } from './data/south-india'
 import { MAP, MAP_KEYS, mapPoint } from './dust'
-import { Thing, at, gloss, light, neon, type Matter } from './matter'
+import { Thing, at, gloss, light, neon, type Mat, type Matter } from './matter'
 import * as O from './objects'
-import { BOOK, STOPS, Z, type V3 } from './views'
+import { CORE, STOPS, Z, type V3 } from './views'
 
 /** What every chapter can read on each frame. */
 export interface Frame {
   t: number
   dt: number
   s: number
-  /** 0 while loading, 1 once the book is open. */
+  /** 0 while loading, 1 once the opening is over. */
   open: number
   px: number
   py: number
@@ -127,216 +127,221 @@ const canvas = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => voi
 
 /* ------------------------------------------------------------------ hero */
 
-function pageArt(k: Kit, left: boolean) {
-  return canvas(640, 860, (g) => {
-    const bg = g.createLinearGradient(0, 0, 640, 0)
-    bg.addColorStop(left ? 1 : 0, '#c9b48a')
-    bg.addColorStop(left ? 0.86 : 0.14, '#f1e5c9')
-    bg.addColorStop(left ? 0 : 1, '#fbf4e2')
-    g.fillStyle = bg
-    g.fillRect(0, 0, 640, 860)
-    g.fillStyle = '#1b2a6b'
-    g.strokeStyle = '#1b2a6b'
-    g.lineWidth = 5
-    g.lineCap = 'round'
-    const line = (x: number, y: number, w: number) => g.fillRect(x, y, w, 7)
-    if (left) {
-      g.font = `800 250px ${k.latin}`
-      g.fillText('Aa', 70, 290)
-      g.font = `700 150px ${k.script}`
-      g.fillStyle = '#c92a57'
-      g.fillText('అ ఆ', 350, 280)
-      g.fillStyle = 'rgba(27,42,107,.55)'
-      for (let i = 0; i < 13; i++) line(72, 372 + i * 32, i % 5 === 4 ? 250 : 470 - ((i * 37) % 60))
-    } else {
-      g.beginPath()
-      g.arc(210, 235, 120, 0, 7)
-      g.moveTo(90, 235)
-      g.lineTo(330, 235)
-      g.lineTo(255, 124)
-      g.closePath()
-      g.stroke()
-      g.font = `700 60px ${k.latin}`
-      g.fillText('a² + b² = c²', 370, 190)
-      g.fillStyle = '#c92a57'
-      g.fillText('E = mc²', 370, 280)
-      g.fillStyle = 'rgba(27,42,107,.55)'
-      for (let i = 0; i < 7; i++) line(80, 420 + i * 32, i === 6 ? 220 : 480 - ((i * 53) % 70))
-      g.beginPath()
-      g.strokeStyle = '#c92a57'
-      for (let x = 0; x <= 460; x += 6) g.lineTo(80 + x, 735 - Math.sin(x / 38) * 52)
-      g.stroke()
-      g.strokeStyle = 'rgba(27,42,107,.6)'
-      g.lineWidth = 3
-      g.strokeRect(80, 665, 470, 140)
-    }
+/** A turned metal ring, crisp at the edges, lying flat. `w` is its width across, `h` its height. */
+function hoop(t: Thing, mat: Mat, R: number, w: number, h: number, seg = 120) {
+  const b = Math.min(w, h) * 0.24
+  const o = R + w / 2
+  const i = R - w / 2
+  const k = h / 2
+  const p: P2[] = [[o, -k + b], [o, k - b], [o - b, k], [i + b, k], [i, k - b], [i, -k + b], [i + b, -k], [o - b, -k], [o, -k + b]]
+  // One strip per face, so every edge stays sharp and catches its own light.
+  for (let n = 0; n < p.length - 1; n++) t.turn(mat, [p[n], p[n + 1]], undefined, seg)
+}
+/** Marks around a ring, like the hours of a watch. */
+function marks(t: Thing, mat: Mat, n: number, R: number, len: number, w: number, y: number, skip = 0) {
+  for (let i = 0; i < n; i++) {
+    if (skip && i % skip === 0) continue
+    const a = (i / n) * Math.PI * 2
+    t.add(mat, new THREE.BoxGeometry(len, y * 2, w), at(Math.cos(a) * R, 0, Math.sin(a) * R, 0, -a))
+  }
+}
+
+/** The ball of light in the middle: slow fire under glass. */
+function plasma() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, uK: { value: 1 }, uA: light.uRimA, uB: light.uRimB },
+    vertexShader: 'varying vec3 vP, vN, vV; void main(){ vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `varying vec3 vP, vN, vV; uniform float uT, uK; uniform vec3 uA, uB;
+      void main(){
+        vec3 q = vP * 3.4;
+        q += .9 * sin(q.yzx * 1.3 + uT * vec3(.7, .9, .6));
+        q += .6 * sin(q.zxy * 2.1 - uT * vec3(1.1, .8, 1.3));
+        float v = abs(sin(q.x) + sin(q.y + uT * .5) + sin(q.z)) * .5;
+        float vein = pow(1. - clamp(v, 0., 1.), 3.);
+        float rim = pow(1. - abs(dot(vN, vV)), 2.);
+        vec3 c = mix(uB, uA, .35) * .06 + uA * uA * (pow(vein, .8) * .55 + vein * 1.1) + vec3(1., .86, .62) * pow(vein, 4.) * 2.2 + uB * uB * rim * 1.5;
+        gl_FragColor = vec4(c * uK, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   })
 }
 
-const PW = 2.2
-const PD = 3.05
-const hump = (v: number) => {
-  const x = Math.max(0, Math.min(PW, v))
-  return 0.32 * (1 - Math.exp(-x / 0.13)) * (1 - 0.42 * Math.pow(x / PW, 1.6))
-}
+const AHEAD = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))
 
+/** A golden machine of rings around a graduate's cap. Scroll, and the rings line up into a gate to fly through. */
 export async function hero(k: Kit): Promise<Chapter> {
   const group = new THREE.Group()
   const root = new THREE.Group()
-  root.position.set(...BOOK)
-  root.rotation.set(0.34, -0.2, 0.03)
+  root.position.set(...CORE)
   group.add(root)
-  const art = [pageArt(k, true), pageArt(k, false)]
-  await k.rest()
-  const sheet = (map: THREE.Texture) => gloss({ map, color: '#b7ab93', rough: 0.85, env: 0.22, two: true, lit: 0.75 })
-  const paper = art.map((map) => sheet(map))
-  const flipped = art[0].clone()
-  flipped.wrapS = THREE.RepeatWrapping
-  flipped.repeat.x = -1
-  flipped.offset.x = 1
-  const under = sheet(flipped)
-  for (const m of [...paper, under]) m.side = THREE.FrontSide
-  const edge = gloss({ color: '#8f8161', rough: 0.9, env: 0.25, two: true })
-  const half = (side: 1 | -1) => {
-    const g = new THREE.Group()
-    const t = new Thing(k.q)
-    t.box('blue', PW + 0.2, 0.09, PD + 0.28, at((side * (PW + 0.2)) / 2, -0.05, 0), 0.04)
-    for (const z of [-1, 1]) t.box('gold', 0.42, 0.115, 0.42, at(side * (PW + 0.02), -0.05, z * (PD / 2 - 0.04)), 0.03)
-    t.box('gold', PW + 0.06, 0.012, 0.02, at((side * PW) / 2, 0.0, PD / 2 + 0.09), 0.004)
-    g.add(t.build(k.m))
-    const pts: [number, number][] = [[0, 0]]
-    for (let i = 0; i <= 20; i++) pts.push([(i / 20) * PW, hump((i / 20) * PW)])
-    pts.push([PW, 0])
-    const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x * side, y)))
-    const block = new THREE.ExtrudeGeometry(sh, { depth: PD, bevelEnabled: false })
-    block.translate(0, 0, -PD / 2)
-    g.add(new THREE.Mesh(block, edge))
-    const top = new THREE.PlaneGeometry(PW, PD, 24, 1)
-    const p = top.attributes.position
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) + PW / 2
-      p.setXYZ(i, side === 1 ? x : x - PW, hump(side === 1 ? x : PW - x) + 0.006, -p.getY(i))
-    }
-    top.computeVertexNormals()
-    g.add(new THREE.Mesh(top, paper[side === 1 ? 1 : 0]))
+  const few = k.q < 1
+
+  // From the outside in. `ax` is the axis each one tumbles about, `v` how fast.
+  const rings: { g: THREE.Group; v: number; ax: THREE.Vector3; tilt: THREE.Quaternion; w: number; z: number; r: number }[] = []
+  const SPIN = 2
+  const add = (t: Thing, v: number, ax: V3, tilt: V3, z: number, r: number) => {
+    const g = t.build(k.m)
     root.add(g)
-    return g
+    rings.push({ g, v, ax: new THREE.Vector3(...ax).normalize(), tilt: new THREE.Quaternion().setFromEuler(new THREE.Euler(...tilt)), w: 0, z, r })
   }
-  half(1)
-  await k.rest()
-  const left = half(-1)
+  const orbit = new Thing(1)
+  hoop(orbit, 'gold', 2.92, 0.07, 0.07, few ? 84 : 150)
+  hoop(orbit, 'glowBlue', 2.83, 0.018, 0.03, few ? 84 : 150)
+  marks(orbit, 'gold', few ? 36 : 72, 2.77, 0.09, 0.018, 0.018)
+  add(orbit, 0.16, [0, 1, 0], [0.3, 0, -0.24], 4.2, 2.92)
   await k.rest()
 
-  // Pages that keep turning by themselves.
-  const N = 22
-  const leaves = Array.from({ length: k.q < 1 ? 3 : 5 }, () => {
-    const g = new THREE.PlaneGeometry(PW, PD, N, 1)
-    const m = new THREE.Mesh(g, paper[1])
-    // The back of the leaf shares its points, wound the other way.
-    const g2 = new THREE.BufferGeometry()
-    g2.attributes = g.attributes
-    g2.setIndex([...(g.index!.array as Uint16Array)].reverse())
-    const b = new THREE.Mesh(g2, under)
-    m.frustumCulled = b.frustumCulled = false
-    m.add(b)
-    root.add(m)
-    return m
-  })
-  const turnLeaf = (m: THREE.Mesh, th: number) => {
-    const p = (m.geometry as THREE.PlaneGeometry).attributes.position
-    const sn = Math.sin(th)
-    let x = 0
-    let y = 0
-    for (let i = 0; i <= N; i++) {
-      const a = th - 0.95 * sn * (i / N) + 0.3 * sn * Math.sin((i / N) * 5)
-      if (i) {
-        x += (Math.cos(a) * PW) / N
-        y += (Math.sin(a) * PW) / N
-      }
-      const h = y + hump(Math.min(PW, Math.abs(x))) * (1 - sn * 0.6) + 0.014
-      p.setXYZ(i, x, h, -PD / 2)
-      p.setXYZ(i + N + 1, x, h, PD / 2)
-    }
-    p.needsUpdate = true
-    m.geometry.computeVertexNormals()
+  // The wheel of scripts: six alphabets of South India's classrooms, cut in gold.
+  const wheel = new Thing(few ? 0.6 : 1)
+  hoop(wheel, 'ink', 2.14, 0.5, 0.075, few ? 120 : 130)
+  hoop(wheel, 'gold', 2.41, 0.05, 0.13, few ? 120 : 150)
+  hoop(wheel, 'gold', 1.87, 0.05, 0.13, few ? 110 : 130)
+  marks(wheel, 'glowGold', few ? 48 : 96, 2.335, 0.055, 0.016, 0.042, 4)
+  await k.rest()
+  const script = ['te', 'A', 'hi', 'kn', 'pi', 'ta', 'ml'] as const
+  const turns = few ? 7 : 14
+  for (let i = 0; i < turns; i++) {
+    const a = (i / turns) * Math.PI * 2
+    wheel.glyph('gold', script[i % 7], few ? 0.42 : 0.32, 0.11, new THREE.Matrix4().makeRotationY(-a).multiply(at(2.09, 0, 0, -Math.PI / 2, 0, -Math.PI / 2)))
+    if (i % 3 === 2) await k.rest()
   }
+  add(wheel, 0.2, [0, 1, 0], [1.12, 0, 0.2], 1.5, 2.14)
+  await k.rest()
 
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 0.34, 6.6, 40, 1, true), shaft('#ffb63a', 0.2))
-  column.position.y = 3.4
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.1, 5.4, 32, 1, true), shaft('#fff0c4', 0.75))
-  core.position.y = 2.85
-  root.add(column, core)
-  const seam = k.m.aura('#ffc05a', 4.2, 0.5)
-  seam.position.set(0, 0.5, 0)
+  const blue = new Thing(1)
+  hoop(blue, 'blue', 1.62, 0.09, 0.2, few ? 72 : 120)
+  hoop(blue, 'glowBlue', 1.62, 0.1, 0.025, few ? 72 : 120)
+  for (let i = 0; i < 4; i++) blue.ball('gold', 0.095, at(Math.cos((i * Math.PI) / 2) * 1.62, 0, Math.sin((i * Math.PI) / 2) * 1.62), few ? 12 : 20)
+  add(blue, -0.55, [1, 0.35, 0], [0.2, 0, 1.25], -1.2, 1.62)
+  const inner = new Thing(1)
+  hoop(inner, 'gold', 1.32, 0.06, 0.16, few ? 64 : 110)
+  marks(inner, 'glowGold', few ? 18 : 36, 1.32, 0.075, 0.022, 0.03)
+  add(inner, 0.8, [0.3, 1, 0.6], [1.35, 0, -0.5], -3.9, 1.32)
+  await k.rest()
+
+  const heart = new THREE.Mesh(new THREE.SphereGeometry(0.62, few ? 28 : 44, few ? 20 : 32), plasma())
+  heart.position.y = -0.36
+  root.add(heart)
+  const warm = k.m.aura('#ffb63a', 5.2, 0.5)
+  warm.position.y = -0.2
+  root.add(warm)
   const far = k.m.aura('#2f59ff', 17, 0.5)
   far.position.set(3.4, 2, -7)
   const far2 = k.m.aura('#8a3bff', 13, 0.28)
   far2.position.set(-7, -1, -8)
-  root.add(seam)
   group.add(far, far2)
+  const cap = O.make(k.m, O.cap, k.q)
+  root.add(cap)
+  // A ring of light that leaves the middle on every tap.
+  const shock = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, few ? 64 : 110), neon('#ffd58a', 1.6, { add: true }))
+  shock.visible = false
+  root.add(shock)
+  await k.rest()
 
-  // The things that rise out of the book.
-  const cast: [O.Maker, number, number, number, number][] = [
-    [O.glyph('A', 'gold'), 2.75, 0, 2.2, 0.68],
-    [O.globe, 2.6, 0.86, 1.0, 0.66],
-    [O.glyph('te', 'pink'), 2.8, 1.72, 2.75, 0.62],
-    [O.atom, 2.7, 2.6, 1.35, 0.7],
-    [O.glyph('pi', 'chrome'), 2.65, 3.45, 2.5, 0.58],
-    [O.flask, 2.75, 4.3, 1.15, 0.62],
-    [O.pencil, 2.6, 5.2, 2.9, 0.68],
-    [O.glyph('hi', 'sky'), 3.3, 5.75, 3.6, 0.55],
+  // The subjects ride around on the outer ring.
+  const cast: [O.Maker, number][] = [
+    [O.glyph('A', 'gold'), 0.46],
+    [O.globe, 0.5],
+    [O.glyph('te', 'pink'), 0.46],
+    [O.atom, 0.52],
+    [O.pencil, 0.52],
+    [O.flask, 0.48],
+    [O.glyph('hi', 'sky'), 0.44],
+    [O.molecule, 0.46],
   ]
-  const actors: { g: THREE.Group; r: number; a: number; y: number; z: number; i: number }[] = []
-  for (const [i, [mk, r, a, y, z]] of cast.entries()) {
+  const riders: { g: THREE.Group; a: number; z: number }[] = []
+  for (const [i, [mk, z]] of cast.entries()) {
     const g = O.make(k.m, mk, k.q)
-    group.add(g)
-    actors.push({ g, r, a, y, z, i })
+    root.add(g)
+    riders.push({ g, a: (i / cast.length) * Math.PI * 2, z })
     await k.rest()
   }
-  const cap = O.make(k.m, O.cap, k.q)
-  group.add(cap)
-  const c = new THREE.Vector3(...BOOK)
-  let spin = 0
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(5, 1.4, 3.6), new THREE.MeshBasicMaterial({ visible: false }))
-  hit.position.y = 0.4
-  hit.userData.id = 'book'
+
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(2.5, 12, 8), new THREE.MeshBasicMaterial({ visible: false }))
+  hit.userData.id = 'core'
   root.add(hit)
+  const turn = new THREE.Quaternion()
+  const own = new THREE.Quaternion()
+  const rail = new THREE.Quaternion()
+  const yawQ = new THREE.Quaternion()
+  const UP = new THREE.Vector3(0, 1, 0)
+  const lean = new THREE.Euler()
+  let yaw = 0
+  let swing = 0
+  let ride = 0
+  let wave = 1
+  let was = 0
   return {
     group,
     from: -1,
-    to: 1.85,
+    to: 1.62,
     hot: [hit],
     tick(f) {
-      const o = smooth(f.open * 1.5)
-      const rise = f.open
-      left.rotation.z = -Math.PI * (1 - o)
-      left.position.y = 0.6 * (1 - o)
-      root.position.y = BOOK[1] + Math.sin(f.t * 0.7) * 0.05
-      root.rotation.y = -0.2 + f.px * 0.09
-      root.rotation.x = 0.34 - f.py * 0.05
-      const glow = o * (0.92 + 0.08 * Math.sin(f.t * 2.3)) + f.pulse * 0.6
-      ;(column.material as THREE.ShaderMaterial).uniforms.uO.value = 0.15 * glow
-      ;(core.material as THREE.ShaderMaterial).uniforms.uO.value = 0.22 * glow
-      ;(seam.material as THREE.SpriteMaterial).opacity = 0.34 * glow
-      lamp.at(root, 0, 1.4, 0.2, '#ffc15a', 2.6 * glow)
-      leaves.forEach((m, i) => {
-        const p = (f.t * 0.16 + i / leaves.length) % 1
-        m.visible = o > 0.96
-        if (m.visible) turnLeaf(m, smooth(p * 1.5) * Math.PI * 0.985 + 0.01)
+      // 0 while tumbling, 1 when every ring faces the reader and the gate is open.
+      const gate = smooth((f.s - 1.03) / 0.17)
+      const gone = smooth((f.s - 1.06) / 0.15)
+      yaw += f.drag + f.dt * 0.05
+      // A drag swings the big wheel around; let go and it finds its way back to a full turn.
+      swing += f.drag
+      const home = Math.round(swing / Math.PI) * Math.PI
+      if (Math.abs(f.drag) < 0.002) swing += (home - swing) * (1 - Math.exp(-f.dt * 1.6))
+      yawQ.setFromAxisAngle(UP, yaw + f.px * 0.25)
+      root.position.set(CORE[0], CORE[1] + Math.sin(f.t * 0.7) * 0.06 * (1 - gate), CORE[2])
+      rings.forEach((r, i) => {
+        // Each ring is flung in from far away, spinning, and settles into place.
+        const e = back((f.open - 0.12 - i * 0.09) * 1.75)
+        const late = 1 - clamp((f.open - 0.12 - i * 0.09) * 1.5)
+        r.w += f.dt * r.v * (1 + f.pulse * 7 + late * 9)
+        own.setFromAxisAngle(r.ax, r.w)
+        // The two big ones keep facing the reader and turn like dials; the small ones tumble inside.
+        if (i < SPIN) {
+          lean.set(0.1 * Math.sin(f.t * 0.5 + i) - f.py * 0.2, i ? Math.sin(f.t * 0.42) * 0.55 + f.px * 0.5 + swing : f.px * 0.12, 0.08 * Math.sin(f.t * 0.37 + i))
+          turn.setFromEuler(lean).multiply(r.tilt).multiply(own)
+        } else turn.copy(yawQ).multiply(own).multiply(r.tilt)
+        if (gate > 0) {
+          own.setFromAxisAngle(UP, f.t * r.v * 0.7 + f.s * (i % 2 ? -5 : 5))
+          turn.slerp(own.premultiply(AHEAD), gate)
+        }
+        r.g.quaternion.copy(turn)
+        r.g.position.set(0, 0, r.z * gate - late * 7)
+        r.g.scale.setScalar(Math.max(0.0001, e * (1 + (2.6 / r.r - 1) * gate)))
       })
-      spin += f.dt * (0.2 + f.pulse * 3.2) + f.drag
-      for (const { g, r, a, y, z, i } of actors) {
-        const e = back((rise - 0.25 - i * 0.05) * 1.9)
-        const w = a + spin
-        const rr = r * (0.2 + 0.8 * e)
-        g.position.set(c.x + Math.cos(w) * rr, c.y + 0.4 + (y + Math.sin(f.t * 0.9 + i * 1.7) * 0.16) * e, c.z + Math.sin(w) * rr * 0.72)
+      ride += f.dt * (0.16 + f.pulse * 1.6) + f.drag * 0.8
+      const o = rings[0]
+      own.setFromAxisAngle(UP, -o.w)
+      rail.copy(o.g.quaternion)
+      if (gate <= 0) rail.multiply(own)
+      riders.forEach(({ g, a, z }, i) => {
+        const e = back((f.open - 0.34 - i * 0.045) * 2.1)
+        const w = a + ride
+        g.position.set(Math.cos(w) * 2.92, 0, Math.sin(w) * 2.92).applyQuaternion(rail).multiplyScalar(o.g.scale.x * (0.3 + 0.7 * e))
+        g.position.z += o.g.position.z
         g.rotation.set(Math.sin(f.t * 0.5 + i) * 0.22, Math.sin(f.t * 0.45 + i * 2.1) * 0.7 + f.px * 0.3, Math.sin(f.t * 0.6 + i * 1.3) * 0.16)
-        g.scale.setScalar(Math.max(0.0001, z * e))
+        g.scale.setScalar(Math.max(0.0001, z * e * (1 - gone * 0.35)))
+      })
+      const beat = 0.94 + 0.06 * Math.sin(f.t * 2.3)
+      const on = smooth((f.open - 0.1) * 2)
+      const fire = heart.material as THREE.ShaderMaterial
+      fire.uniforms.uT.value = f.t
+      fire.uniforms.uK.value = beat + f.pulse * 0.9
+      heart.scale.setScalar(Math.max(0.0001, on * (1 + f.pulse * 0.16) * (1 - gone)))
+      warm.material.opacity = (0.26 * beat + f.pulse * 0.4 + gone * 0.2) * on * (1 - smooth((f.s - 1.2) / 0.1))
+      warm.scale.setScalar(5.2 + f.pulse * 2.5 + gone * 5)
+      lamp.at(root, 0, 0.1, 0.5, '#ffc15a', 3.4 * on * beat * (1 - gone) + f.pulse * 1.5)
+      // The cap spins above the light, and leads the way when the gate opens.
+      const e = back((f.open - 0.4) * 1.8)
+      cap.position.set(0, 0.56 + Math.sin(f.t * 1.1) * 0.06 + f.pulse * 0.22, -gone * 16)
+      cap.rotation.set(0.34 + Math.sin(f.t * 0.8) * 0.06 - f.py * 0.14, yaw * 0.6 + f.t * 0.3 + f.pulse * 2.4 + gone * 9, Math.sin(f.t * 0.7) * 0.08)
+      cap.scale.setScalar(Math.max(0.0001, 1.12 * e * (1 - gone)))
+      if (f.pulse > was + 0.3) wave = 0
+      was = f.pulse
+      wave = Math.min(1, wave + f.dt * 1.25)
+      shock.visible = wave < 1 && gate < 0.5
+      if (shock.visible) {
+        shock.scale.setScalar(0.7 + (1 - (1 - wave) ** 3) * 3.6)
+        ;(shock.material as THREE.ShaderMaterial).uniforms.uO.value = (1 - wave) ** 2 * 0.9
       }
-      const e = back((rise - 0.35) * 1.7)
-      cap.position.set(c.x, c.y + 0.5 + (3.05 + Math.sin(f.t * 1.1) * 0.12) * e, c.z)
-      cap.rotation.set(0.3 + Math.sin(f.t * 0.8) * 0.08 - f.py * 0.12, f.t * 0.35 + f.pulse * 2 + f.px * 0.3, Math.sin(f.t * 0.7) * 0.1)
-      cap.scale.setScalar(Math.max(0.0001, 1.02 * e))
     },
   }
 }
@@ -395,7 +400,7 @@ export async function map(k: Kit): Promise<Chapter> {
     thing.scale.setScalar(s)
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.014, 6, 40), k.m.of('glowGold'))
     ring.rotation.x = Math.PI / 2
-    const wave = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 56), neon('#ffc24d', 1, { add: true }))
+    const wave = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 56), neon('#ffc24d', 1, { add: true }))
     wave.rotation.x = -Math.PI / 2
     wave.position.y = 0.03
     g.add(ray, thing, ring, wave)
@@ -919,21 +924,41 @@ export async function world(k: Kit): Promise<Chapter> {
   a.position.set(0, 0, -4)
   group.add(a)
 
-  // The letter to Vineela.
+  // A phone with the chat to Vineela: messages pop out of the screen, one after the other.
   await k.rest()
-  const mail = O.make(k.m, O.envelope, k.q)
-  mail.position.set(15, 0.1, 7)
-  const b = k.m.aura('#ff8a3d', 9, 0.6)
+  const phone = O.make(k.m, O.handset, k.q)
+  phone.position.set(15, 0.1, 7)
+  const b = k.m.aura('#1fd07a', 8, 0.5)
   b.position.set(15, 0.1, 4.4)
-  const orbit = [O.pencil, O.glyph('A', 'gold'), O.tick].map((mk) => {
+  group.add(phone, b)
+  const chat: { g: THREE.Group; on: number; off: number; x: number; y: number; z: number }[] = []
+  const say = (mk: O.Maker, on: number, off: number, x: number, y: number, z: number) => {
+    const g = O.make(k.m, mk, k.q)
+    phone.add(g)
+    chat.push({ g, on, off, x, y, z })
+  }
+  say(O.bubble(true, 1.5, [1.1, 0.7]), 0.5, 8.4, 0.42, 0.56, 0.42)
+  await k.rest()
+  say(O.bubble(false, 0.8, []), 1.7, 3.1, -0.62, -0.02, 0.5)
+  say(O.bubble(false, 1.62, [1.2, 1.0, 0.6]), 3.2, 8.6, -0.46, -0.1, 0.6)
+  say(O.bubble(true, 1.1, [0.7]), 5, 8.8, 0.56, -0.72, 0.74)
+  await k.rest()
+  const dots = [0, 1, 2].map((i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), k.m.of('blue'))
+    m.position.set((i - 1) * 0.18, 0, 0.09)
+    chat[1].g.add(m)
+    return m
+  })
+  const orbit = [O.pencil, O.cap, O.glyph('A', 'gold')].map((mk) => {
     const g = O.make(k.m, mk, k.q)
     group.add(g)
     return g
   })
-  group.add(mail, b)
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 0.5), new THREE.MeshBasicMaterial({ visible: false }))
-  hit.userData.id = 'mail'
-  mail.add(hit)
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(1.7, 3, 0.4), new THREE.MeshBasicMaterial({ visible: false }))
+  hit.userData.id = 'chat'
+  phone.add(hit)
+  let swing = 0
+  let talk = 0
   return {
     group,
     from: 7.1,
@@ -944,11 +969,21 @@ export async function world(k: Kit): Promise<Chapter> {
       spin.visible = f.s < 9.6
       mats.forEach((m, i) => (m.uniforms.uT.value = f.t + i * 0.37))
       icons.forEach((g, i) => g.rotateY(f.dt * (i % 2 ? 0.6 : -0.6)))
-      mail.position.y = 0.1 + Math.sin(f.t * 1.1) * 0.1
-      mail.rotation.set(-0.08 - f.py * 0.3 + Math.sin(f.t * 0.7) * 0.05, -0.32 + f.px * 0.5 + Math.sin(f.t * 0.5) * 0.1 + f.pulse * 2, Math.sin(f.t * 0.8) * 0.05)
+      const near = smooth((f.s - 8.35) / 0.5)
+      phone.position.y = 0.1 + Math.sin(f.t * 1.1) * 0.07
+      phone.rotation.set(-0.06 - f.py * 0.25 + Math.sin(f.t * 0.7) * 0.04, -0.34 + f.px * 0.45 + Math.sin(f.t * 0.5) * 0.12 + (1 - near) * 3.4 + swing, Math.sin(f.t * 0.8) * 0.03)
+      swing = (swing + f.drag) * Math.exp(-f.dt * 1.4)
+      talk = near > 0.4 ? (talk + f.dt) % 9.6 : 0
+      for (const { g, on, off, x, y, z } of chat) {
+        const e = back((talk - on) * 2.6) * (1 - smooth((talk - off) * 2.4))
+        g.visible = e > 0.001
+        g.scale.setScalar(Math.max(0.0001, e))
+        g.position.set(x, y + Math.sin(f.t * 1.2 + on) * 0.025, 0.12 + (z - 0.12) * e)
+      }
+      dots.forEach((d, i) => (d.position.y = Math.max(0, Math.sin(f.t * 7 - i * 0.8)) * 0.08))
       orbit.forEach((g, i) => {
         const w = f.t * 0.45 + (i * Math.PI * 2) / 3
-        g.position.set(15 + Math.cos(w) * 1.9, 0.2 + Math.sin(w * 1.3 + i) * 0.7, 7 + Math.sin(w) * 1.5)
+        g.position.set(15 + Math.cos(w) * 1.95, 0.1 + Math.sin(w * 1.3 + i * 2) * 1.05, 5.9 + Math.sin(w) * 0.6)
         g.rotation.set(0.2, f.t * 0.6 + i, 0.3)
         g.scale.setScalar(0.32)
       })

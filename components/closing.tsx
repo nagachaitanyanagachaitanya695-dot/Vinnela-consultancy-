@@ -1,6 +1,7 @@
 import { CONTACT, SITE, phoneText } from '@/lib/content'
 import { Logo } from './logo'
 import { Rise } from './rise'
+import { WhatsApp } from './whatsapp'
 
 export function About() {
   return (
@@ -27,7 +28,13 @@ export function Contact() {
       <div className="wrap" data-fly>
         <div className="side left">
           <Rise text="We would love to hear from you." />
-          <p className="lead">Have a question, an opportunity, or simply want to know more? Reach out to the Vineela team.</p>
+          <p className="lead">Have a question or an opportunity to share? WhatsApp opens our chat with your first message already typed.</p>
+          <p className="contact-go">
+            <WhatsApp className="btn big">Chat on WhatsApp</WhatsApp>
+            <a className="btn quiet" href={`mailto:${CONTACT.email}?subject=${encodeURIComponent('A question for Vineela')}`}>
+              Write an email
+            </a>
+          </p>
           <ul className="ways">
             {CONTACT.phones.map((p) => (
               <li key={p}>
@@ -39,9 +46,6 @@ export function Contact() {
             </li>
             <li>{CONTACT.place}</li>
           </ul>
-          <a className="btn" href={`mailto:${CONTACT.email}?subject=${encodeURIComponent('A question for Vineela')}`}>
-            Write to us
-          </a>
         </div>
       </div>
     </section>
@@ -71,6 +75,7 @@ export function Footer() {
           </nav>
           <nav aria-label="Contact">
             <h2>Contact</h2>
+            <WhatsApp>Chat on WhatsApp</WhatsApp>
             <a href={`tel:+91${CONTACT.phones[0]}`}>{phoneText(CONTACT.phones[0])}</a>
             <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
             <span>{CONTACT.place}</span>

@@ -1,10 +1,11 @@
 'use client'
 import type { CSSProperties } from 'react'
-import { CONTACT, REGIONS, SUBJECTS, phoneText, plural, regionById, slug, subjectOf, type RegionId } from '@/lib/content'
+import { REGIONS, SUBJECTS, chatLink, plural, regionById, slug, subjectOf, type RegionId } from '@/lib/content'
 import { director } from '@/lib/director'
 import { matching, store, useStore } from '@/lib/store'
 import { Tilt } from './motion'
 import { Rise } from './rise'
+import { WhatsApp } from './whatsapp'
 
 export function Openings() {
   const q = useStore()
@@ -82,9 +83,9 @@ export function Openings() {
                         >
                           Apply for this role
                         </button>
-                        <a className="btn quiet" href="#contact">
+                        <WhatsApp className="btn quiet" text={`Hello Vineela Teaching Careers, I would like to ask about the ${o.title} opening in ${o.city}, ${r.name}.`}>
                           Ask about it
-                        </a>
+                        </WhatsApp>
                       </div>
                     </div>
                   </Tilt>
@@ -96,7 +97,7 @@ export function Openings() {
           <div className="none glass">
             <h3>No opportunities match those filters.</h3>
             <p>
-              Try a broader search, or register and Vineela will know what you are looking for. You can also call <a href={`tel:+91${CONTACT.phones[0]}`}>{phoneText(CONTACT.phones[0])}</a>.
+              Try a broader search, or register and Vineela will know what you are looking for. You can also <a href={chatLink()} target="_blank" rel="noopener noreferrer">ask on WhatsApp</a>.
             </p>
             <a
               className="btn"

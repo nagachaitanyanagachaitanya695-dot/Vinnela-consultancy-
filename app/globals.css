@@ -337,6 +337,94 @@ h2,
   }
 }
 
+/* ------------------------------------------------------------ whatsapp */
+.wa svg,
+.chat svg {
+  width: 1.3em;
+  height: 1.3em;
+  flex: none;
+  fill: currentColor;
+}
+.wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+}
+.btn.big {
+  min-height: 3.7rem;
+  padding-inline: 1.9rem;
+  font-size: 1.1875rem;
+  --a: #37e08a;
+}
+.btn.big svg {
+  width: 1.55em;
+  height: 1.55em;
+}
+.contact-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: center;
+}
+.chat {
+  --a: #37e08a;
+  position: fixed;
+  z-index: 20;
+  right: max(1.1rem, env(safe-area-inset-right));
+  bottom: calc(1.2rem + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  height: 3.6rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #7ff0b4, #2bd47c 62%);
+  color: #04160c;
+  font-weight: 720;
+  text-decoration: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    0 4px 0 #0f6a3b,
+    0 14px 30px -8px rgb(0 0 0 / 0.7);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(1.6rem) scale(0.7);
+  transition:
+    opacity 0.3s,
+    visibility 0.3s,
+    transform 0.6s var(--settle);
+}
+.chat[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+.chat svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.chat span {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    max-width 0.5s var(--settle),
+    margin 0.5s var(--settle),
+    opacity 0.3s;
+}
+.chat:focus-visible span {
+  max-width: 11rem;
+  margin-left: 0.6rem;
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat:hover span {
+    max-width: 11rem;
+    margin-left: 0.6rem;
+    opacity: 1;
+  }
+}
+
 /* ----------------------------------------------------- bar and pointer */
 .line {
   position: fixed;

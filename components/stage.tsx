@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { OPENINGS, REGIONS, subjectOf } from '@/lib/content'
+import { OPENINGS, REGIONS, chatLink, subjectOf } from '@/lib/content'
 import { director } from '@/lib/director'
 
 /** Pictures of the same places, for browsers without WebGL. */
@@ -133,6 +133,8 @@ export function Stage() {
           if ((e.target as Element).closest?.('a,button,input,select,label,form,dialog')) return
           w.tap(e.clientX, e.clientY)
           root.classList.add('touched')
+          // The phone in the contact section is a real way in, too.
+          if (w.pick(e.clientX, e.clientY) === 'chat') window.open(chatLink(), '_blank', 'noopener')
         })
       }
     }

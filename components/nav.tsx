@@ -4,6 +4,7 @@ import { CONTACT, NAV, phoneText } from '@/lib/content'
 import { director } from '@/lib/director'
 import { store } from '@/lib/store'
 import { Logo } from './logo'
+import { WhatsApp } from './whatsapp'
 
 export function Nav() {
   const bar = useRef<HTMLElement>(null)
@@ -113,6 +114,7 @@ export function Nav() {
             ))}
           </ul>
           <p>
+            <WhatsApp>Chat on WhatsApp</WhatsApp>
             <a href={`tel:+91${CONTACT.phones[0]}`}>{phoneText(CONTACT.phones[0])}</a>
             <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
           </p>

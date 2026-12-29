@@ -10,6 +10,7 @@ import { Schools, Teachers } from '@/components/rooms'
 import { Stage } from '@/components/stage'
 import { States } from '@/components/states'
 import { Subjects } from '@/components/subjects'
+import { ChatButton } from '@/components/whatsapp'
 
 export default function Page() {
   return (
@@ -30,6 +31,7 @@ export default function Page() {
         <Contact />
       </main>
       <Footer />
+      <ChatButton />
       <Reveals />
       <Pointer />
     </>

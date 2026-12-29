@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { STATES, type P2 } from './data/south-india'
-import { BOOK, STOPS, Z } from './views'
+import { CORE, STOPS, Z } from './views'
 
 const PI2 = Math.PI * 2
 /** World scale of the map. */
@@ -13,7 +13,7 @@ attribute vec3 p1, p2, p3, p4, p5, p6, p7, p8, p9;
 attribute vec4 rnd;
 attribute float reg;
 uniform float uD, uT, uPx, uReg, uPulse, uRoom, uFar, uSweep, uKeep;
-uniform vec3 uA, uB, uBook, uZ1, uPtr;
+uniform vec3 uA, uB, uCore, uZ1, uPtr;
 uniform vec4 uWave;
 varying vec3 vC;
 varying float vA;
@@ -27,10 +27,14 @@ void main() {
   float d = i + e;
 
   // Shapes that keep moving are stored as polar values and unrolled here.
-  float u = fract(p2.x + uT * .045 * (.6 + rnd.y));
-  float r = (.12 + pow(u, 1.45) * 4.4) * (1. + p2.z * .35);
-  float an = p2.y + u * 6.4 + uT * .32;
-  vec3 book = uBook + vec3(cos(an) * r, .25 + pow(u, .82) * 6.6, sin(an) * r);
+  // Around the machine: arms that wind inwards on a tilted plate, and a thin jet along its axis.
+  float u = fract(p2.x + uT * .04 * (.6 + rnd.y));
+  float jet = step(rnd.z, .07);
+  float r = mix(mix(6.6, 3.15, pow(u, .7)) * (1. + p2.z * .16), .1 + .5 * abs(u * 2. - 1.), jet);
+  float an = p2.y + u * 5.2 + uT * .22;
+  vec3 core = vec3(cos(an) * r, mix(p2.z * (.16 + r * .1), (u * 2. - 1.) * 3.4, jet), sin(an) * r);
+  core = vec3(core.x * .967 + core.y * .255, core.y * .967 - core.x * .255, core.z);
+  core = uCore + vec3(core.x, core.y * .943 - core.z * .333, core.y * .333 + core.z * .943);
   float a4 = p4.x + uT * (.5 / p4.y);
   vec3 ring = vec3(cos(a4) * p4.y, p4.z, sin(a4) * p4.y + uZ1.x);
   float a7 = p7.x + uT * (.7 / (p7.y + .6));
@@ -45,12 +49,12 @@ void main() {
   gal = vec3(gal.x * .96 - gal.y * .28, gal.x * .28 + gal.y * .96, gal.z);
   gal = vec3(gal.x, gal.y * .5 - gal.z * .866, gal.y * .866 + gal.z * .5) + vec3(0., 1.4, 0.);
 
-  vec3 p = gal * w(d, 0.) + p1 * w(d, 1.) + book * w(d, 2.) + p3 * w(d, 3.) + ring * w(d, 4.) + p5 * w(d, 5.) + p6 * w(d, 6.) + disc * w(d, 7.) + g * w(d, 8.) + p9 * w(d, 9.);
+  vec3 p = gal * w(d, 0.) + p1 * w(d, 1.) + core * w(d, 2.) + p3 * w(d, 3.) + ring * w(d, 4.) + p5 * w(d, 5.) + p6 * w(d, 6.) + disc * w(d, 7.) + g * w(d, 8.) + p9 * w(d, 9.);
   float m = sin(e * PI);
   vec3 wild = vec3(sin(rnd.y * 41. + uT * .5 + p.y * .4), cos(rnd.z * 37. + uT * .45 + p.x * .4), sin(rnd.w * 31. + uT * .55));
   p += m * wild * (i < .5 ? .9 : 2.6);
   if (uD < 2.) {
-    // Into a knot and out again as the name; then a whirl that opens on the book.
+    // Into a knot and out again as the name; then a whirl that settles around the machine.
     vec2 c = p.xy - vec2(0., 1.4);
     float sw = i < .5 ? m * 2.6 : m * 5.2 / (length(c) * .35 + 1.);
     c = mat2(cos(sw), sin(sw), -sin(sw), cos(sw)) * c * (i < .5 ? 1. - m * .62 : 1. + m * .5);
@@ -87,8 +91,8 @@ void main() {
     vC += w1 * exp(-pow((p.x + p.y * .5 - uSweep) * .8, 2.)) * vec3(1.6, 1.5, 1.3);
   }
   float tw = .62 + .38 * sin(uT * (1. + rnd.w * 2.) + rnd.x * 40.);
-  float fadeBook = mix(1., smoothstep(0., .06, u) * smoothstep(1., .7, u), w(d, 2.));
-  vA = tw * fadeBook * (1. + lit * .8) * smoothstep(uFar + 36., uFar + 8., -mv.z) * smoothstep(uFar * .1, uFar * .42, -mv.z);
+  float flow = mix(1., smoothstep(0., .1, u) * smoothstep(1., .8, u) * .8, w(d, 2.));
+  vA = tw * flow * (1. + lit * .8) * smoothstep(uFar + 36., uFar + 8., -mv.z) * smoothstep(uFar * .1, uFar * .42, -mv.z);
   // Finer dust in the classroom, so the board stays readable.
   float indoors = w(d, 5.) * smoothstep(-1., -4., p.z - uRoom);
   vA *= 1. - indoors * .62;
@@ -124,7 +128,7 @@ export class Dust {
     uKeep: { value: 1 },
     uA: { value: new THREE.Color('#fff') },
     uB: { value: new THREE.Color('#ffc24d') },
-    uBook: { value: new THREE.Vector3(...BOOK) },
+    uCore: { value: new THREE.Vector3(...CORE) },
     uZ1: { value: new THREE.Vector3(Z.ring, Z.form, Z.globe) },
     uPtr: { value: new THREE.Vector3(0, -99, 0) },
     uWave: { value: new THREE.Vector4(0, 0, 0, 9) },

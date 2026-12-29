@@ -169,6 +169,7 @@ export const blocks: Maker = (t) => {
 }
 export const cap: Maker = (t) => {
   t.box('ink', 1.5, 0.07, 1.5, at(0, 0.26, 0, 0, PI / 4), 0.025)
+  for (let i = 0; i < 4; i++) t.box('gold', 1.54, 0.03, 0.03, at(0, 0.26, 0, 0, PI / 4 + (i * PI) / 2).multiply(at(0, 0, 0.75)), 0.01)
   t.turn('ink', [[0.5, 0.24], [0.52, -0.24], [0.48, -0.26], [0.46, 0.2]])
   t.ring('gold', 0.52, 0.03, at(0, -0.22, 0, PI / 2), 60)
   t.ball('gold', 0.07, at(0, 0.32), 16)
@@ -207,10 +208,35 @@ export const tick: Maker = (t) => {
   t.cyl('blue', 0.84, 0.84, 0.1, at(0, 0, 0, PI / 2), 60)
   t.slab('gold', [[-0.5, 0.02], [-0.34, 0.18], [-0.12, -0.06], [0.36, 0.46], [0.52, 0.3], [-0.12, -0.4]], 0.2, at(0, 0, 0.1), 0.03)
 }
-export const envelope: Maker = (t) => {
-  t.box('white', 1.9, 1.24, 0.12, undefined, 0.05)
-  t.slab('chrome', [[-0.92, 0.6], [0.92, 0.6], [0.08, -0.12], [-0.08, -0.12]], 0.05, at(0, 0, 0.08), 0.012)
-  t.cyl('red', 0.2, 0.2, 0.1, at(0, -0.08, 0.13, PI / 2), 40)
+/** A rounded panel, `w` by `h`, with an optional speech tail on one side. */
+const panel = (w: number, h: number, r: number, tail: -1 | 0 | 1 = 0): P[] => {
+  const x = w / 2 - r
+  const y = h / 2 - r
+  const p = [...arc(x, y, r, 0, PI / 2, 8), ...arc(-x, y, r, PI / 2, PI, 8), ...arc(-x, -y, r, PI, PI * 1.5, 8), ...arc(x, -y, r, PI * 1.5, PI * 2, 8)]
+  if (tail === -1) p.splice(18, 9, [-w / 2, -y], [-w / 2 - 0.16, -h / 2 - 0.1], [-x + 0.06, -h / 2])
+  if (tail === 1) p.splice(27, 9, [x - 0.06, -h / 2], [w / 2 + 0.16, -h / 2 - 0.1], [w / 2, -y])
+  return p
+}
+export const handset: Maker = (t) => {
+  t.slab('chrome', panel(1.5, 2.9, 0.26), 0.13, undefined, 0.035)
+  t.slab('ink', panel(1.42, 2.82, 0.22), 0.03, at(0, 0, 0.1), 0.012)
+  t.slab('green', panel(1.3, 0.36, 0.12), 0.02, at(0, 1.16, 0.125), 0.008)
+  t.cyl('white', 0.1, 0.1, 0.03, at(-0.46, 1.16, 0.145, PI / 2), 24)
+  t.box('white', 0.5, 0.055, 0.02, at(-0.04, 1.2, 0.145), 0.01)
+  t.box('glowMint', 0.3, 0.035, 0.02, at(-0.14, 1.1, 0.145), 0.008)
+  t.slab('white', panel(0.98, 0.24, 0.115), 0.02, at(-0.14, -1.2, 0.125), 0.008)
+  t.cyl('glowMint', 0.12, 0.12, 0.03, at(0.5, -1.2, 0.135, PI / 2), 28)
+}
+/** A chat message. Sent ones are green and carry two ticks. */
+export const bubble = (sent: boolean, w: number, lines: number[]): Maker => (t) => {
+  const h = 0.24 + lines.length * 0.15
+  t.slab(sent ? 'green' : 'white', panel(w, h, 0.13, sent ? 1 : -1), 0.07, undefined, 0.025)
+  lines.forEach((l, i) => t.box(sent ? 'white' : 'blue', l, 0.05, 0.02, at(-w / 2 + 0.16 + l / 2, h / 2 - 0.2 - i * 0.15, 0.07), 0.01))
+  if (sent)
+    for (const x of [0, 0.07]) {
+      t.box('glowBlue', 0.05, 0.022, 0.02, at(w / 2 - 0.24 + x, -h / 2 + 0.1, 0.07, 0, 0, -0.8), 0.004)
+      t.box('glowBlue', 0.11, 0.022, 0.02, at(w / 2 - 0.185 + x, -h / 2 + 0.125, 0.07, 0, 0, 0.9), 0.004)
+    }
 }
 /** The V of Vineela: an open book seen from its end. */
 export const mark: Maker = (t) => {

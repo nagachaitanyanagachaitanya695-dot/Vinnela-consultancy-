@@ -6,7 +6,8 @@ import { Flow } from './flow'
 import { light, Matter, studio } from './matter'
 import * as S from './scenes'
 import { Sky } from './sky'
-import { ORDER, STOPS, VIEWS, type View } from './views'
+import { CORE, ORDER, STOPS, VIEWS, type View } from './views'
+import { Warp } from './warp'
 
 const FOV = 34
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2))
@@ -18,7 +19,7 @@ const smooth = (v: number) => {
 }
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt))
 
-/** Seconds: the galaxy turns, gathers into the name, the name is held, the book opens. */
+/** Seconds: the galaxy turns, gathers into the name, the name is held, the machine assembles. */
 const GALAXY = 1.15
 const GATHER = 1.5
 const HOLD = 1.25
@@ -80,6 +81,7 @@ export class World {
   private dust: Dust
   private flow: Flow
   private sky: Sky
+  private warp: Warp
   private flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   private a: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
   private b: Pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), ox: 0, oy: 0 }
@@ -113,6 +115,8 @@ export class World {
   private seen = 0
   private calm = 0
   private skip = false
+  private s0 = 0
+  private speed = 0
   private owed = 0
   private dead = false
 
@@ -129,7 +133,9 @@ export class World {
     this.dust = new Dust(o.lite ? 11000 : 28000)
     this.flow = new Flow(o.lite)
     this.sky = new Sky(o.lite)
+    this.warp = new Warp(o.lite ? 70 : 150)
     this.scene.add(this.sky.mesh, this.dust.points, this.flow.mesh, this.camera)
+    this.camera.add(this.warp.mesh)
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }))
     this.flash.position.z = -0.5
     this.flash.renderOrder = 99
@@ -282,7 +288,8 @@ export class World {
     this.look.lerpVectors(this.a.look, this.b.look, e)
     // Swing a little on the way so the flight is a curve, not a rail.
     const m = Math.sin(f * Math.PI)
-    if (A !== 'teachers' && A !== 'void') {
+    if (A === 'hero') this.gate(f)
+    else if (A !== 'teachers' && A !== 'void') {
       cam.position.x += m * (i % 2 ? 2.6 : -2.6)
       cam.position.y += m * 1.2
     }
@@ -330,6 +337,26 @@ export class World {
     this.flash.material.opacity = fl
   }
 
+  /** From the hero to the map: straight through the middle of the rings, then up and over. */
+  private gate(f: number) {
+    const P = this.camera.position
+    const [x, y, z] = CORE
+    const a = this.a.pos
+    const b = this.b.pos
+    const K = 0.3
+    const h = (p: number, q: number, m0: number, m1: number, t: number) => (2 * t ** 3 - 3 * t ** 2 + 1) * p + (t ** 3 - 2 * t ** 2 + t) * m0 + (3 * t ** 2 - 2 * t ** 3) * q + (t ** 3 - t ** 2) * m1
+    if (f < K) {
+      const t = f / K
+      P.set(h(a.x, x, 0, 0, Math.min(1, t * 1.25)), h(a.y, y, 0, 0, Math.min(1, t * 1.25)), h(a.z, z, 0, -62 * K, t))
+    } else {
+      const t = (f - K) / (1 - K)
+      P.set(h(x, b.x, 0, 0, t), h(y, b.y, 0, 0, t), h(z, b.z, -62 * (1 - K), 0, t))
+    }
+    const on = smooth(f / 0.24)
+    this.tmp.set(x, y, z - 14)
+    this.look.lerpVectors(this.a.look, this.tmp, on).lerp(this.b.look, smooth((f - 0.27) / 0.6))
+  }
+
   tick(step: number) {
     if (this.dead) return
     this.govern(step)
@@ -362,6 +389,12 @@ export class World {
     this.pulse = damp(this.pulse, 0, 2.2, dt)
     this.spin = damp(this.spin, 0, 2.6, dt)
     this.wave = Math.min(9, this.wave + dt)
+    const before = this.s0
+    this.s0 = this.s
+    // Streaks of light, as fast as the flight itself.
+    const v = this.still || this.s < 0.98 ? 0 : (this.s - before) / dt
+    this.speed = damp(this.speed, v, 7, dt)
+    this.warp.tick(this.s, Math.min(1, Math.max(0, Math.abs(this.speed) * 1.5 - 0.12)), this.tint)
     this.shoot()
 
     const u = this.dust.u

@@ -72,6 +72,8 @@ export const STEPS = [
 export const CONTACT = {
   email: 'vineela744@gmail.com',
   phones: ['7075325773', '7386775773'],
+  /** The number that receives the WhatsApp messages. */
+  whatsapp: '7075325773',
   place: 'Guntur, Andhra Pradesh, India',
 }
 
@@ -101,4 +103,7 @@ export const regionById = (id: RegionId) => REGIONS.find((r) => r.id === id)!
 export const openingsIn = (id: RegionId) => OPENINGS.filter((o) => o.region === id).length
 export const openingsFor = (subject: string) => OPENINGS.filter((o) => o.title.toLowerCase().includes(subject.toLowerCase())).length
 export const plural = (n: number) => `${n} ${n === 1 ? 'opening' : 'openings'}`
+/** Opens the chat with Vineela, with the message already typed. */
+export const chatLink = (text = 'Hello Vineela Teaching Careers, I found your website and I would like to know more about teaching opportunities.') =>
+  `https://wa.me/91${CONTACT.whatsapp}?text=${encodeURIComponent(text)}`
 export const phoneText = (p: string) => `+91 ${p.slice(0, 5)} ${p.slice(5)}`
